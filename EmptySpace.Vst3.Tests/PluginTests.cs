@@ -1,5 +1,7 @@
+using System.Text;
 using EmptySpace.Dsp.Parameters;
 using EmptySpace.Dsp.Shared;
+using EmptySpace.Tests;
 using EmptySpace.Vst3.Parameters;
 using EmptySpace.Vst3.Processing;
 using NPlug;
@@ -11,7 +13,8 @@ namespace EmptySpace.Vst3.Tests;
 /// controller, the parameter list under permanent IDs with titles, units and text both ways, the
 /// tail (live, and infinite while frozen), state that round-trips and tolerates what it does not
 /// know, and a process call through native bus buffers that renders exactly what the shared core
-/// renders, flags silence honestly and allocates nothing.
+/// renders, flags silence honestly and allocates nothing. No value that is no number is taken, and an
+/// exception in a block costs it the reverb and no more.
 /// </summary>
 public class PluginTests
 {
@@ -30,6 +33,22 @@ public class PluginTests
             left[i] = 0.5f * MathF.Sin(t * 0.031f) + 0.3f * MathF.Sin(t * 0.117f);
             right[i] = 0.4f * MathF.Sin(t * 0.043f) - 0.25f * MathF.Sin(t * 0.091f);
         }
+    }
+
+    private static EmptySpaceProcessor Prepared()
+    {
+        var processor = new EmptySpaceProcessor();
+        ((IAudioProcessor)processor).SetupProcessing(new AudioProcessSetupData(AudioProcessMode.Realtime, AudioSampleSize.Float32, Block, SampleRate));
+
+        return processor;
+    }
+
+    private static string State(EmptySpaceProcessor processor)
+    {
+        using var stream = new MemoryStream();
+        ((IAudioProcessor)processor).GetState(stream);
+
+        return Encoding.UTF8.GetString(stream.ToArray());
     }
 
     [Fact]
@@ -99,6 +118,18 @@ public class PluginTests
         Assert.Equal(1.0, mode.FromString("Freeverb"));
         Assert.Equal(0.45, mix.FromString("45 %"), 5);
         Assert.Throws<ArgumentException>(() => mode.FromString("sideways"));
+    }
+
+    [Fact]
+    public void A_Value_Survives_The_Hosts_Conversion_To_Plain_And_Back()
+    {
+        using var controller = new NativeController();
+        int[] ids = [.. ParameterTable.All.Select(info => PluginIdentity.ToVst3Id(info.Id)), PluginIdentity.BypassId];
+        foreach (var id in ids)
+        {
+            foreach (var normalized in id == PluginIdentity.BypassId ? new[] { 0.0, 1.0 } : [0.0, 0.05, 0.25, 0.5, 1.0])
+                Assert.Equal(normalized, controller.ToNormalized(id, controller.ToPlain(id, normalized)), 6);
+        }
     }
 
     [Fact]
@@ -177,6 +208,138 @@ public class PluginTests
         }
 
         Assert.Equal(0UL, output.SilenceFlags);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public unsafe void An_Exception_In_A_Block_Costs_It_The_Reverb_And_No_More(bool inPlace)
+    {
+        var processor = Prepared();
+        IAudioProcessor host = processor;
+        using var input = new NativeBus(2, Block);
+        using var separate = new NativeBus(2, Block);
+        var output = inPlace ? input : separate;
+        var inputs = new AudioBusData(1, input.Buffers, default, default);
+        var outputs = new AudioBusData(1, output.Buffers, default, default);
+        var core = new ReverbCore();
+        core.EnsureCapacity(1024);
+        core.Prepare(SampleRate);
+        var expectedLeft = new float[Block];
+        var expectedRight = new float[Block];
+        for (var block = 0; block < 20; block++)
+        {
+            Fill(input, block);
+            core.Process(input.Channel(0), input.Channel(1), expectedLeft, expectedRight);
+            host.Process(Data(inputs, outputs));
+        }
+
+        BrokenCore.Break((ReverbCore)BrokenCore.Read(processor.Renderer, "core"));
+        output.SilenceFlags = 3;
+        Fill(input, 20);
+        float[] left = [.. input.Channel(0)], right = [.. input.Channel(1)];
+        var point = new ParameterQueues((PluginIdentity.ToVst3Id(ParamId.Size), [(300, 0.9)]));
+        host.Process(Data(new AudioBusData(1, input.Buffers, point.Changes, default), outputs));
+
+        Assert.Equal(left, output.Channel(0).ToArray());
+        Assert.Equal(right, output.Channel(1).ToArray());
+        Assert.Equal(0UL, output.SilenceFlags);
+        Assert.Equal(0, processor.Renderer.PendingEventCount);
+
+        // From the next block on it sounds like a core that has just been emptied, with the value the block brought.
+        core.Reset();
+        core.Set(ParamId.Size, 0.9f);
+        for (var block = 21; block < 40; block++)
+        {
+            Fill(input, block);
+            core.Process(input.Channel(0), input.Channel(1), expectedLeft, expectedRight);
+            host.Process(Data(inputs, outputs));
+
+            Assert.Equal(expectedLeft, output.Channel(0).ToArray());
+            Assert.Equal(expectedRight, output.Channel(1).ToArray());
+        }
+    }
+
+    [Fact]
+    public unsafe void Buffers_The_Host_Left_Out_Are_No_Reason_For_An_Exception()
+    {
+        IAudioProcessor host = Prepared();
+        using var input = new NativeBus(2, Block);
+        using var output = new NativeBus(2, Block);
+        output.Channel(0).Fill(7f);
+        output.Channel(1).Fill(7f);
+
+        input.LeaveOut();
+        host.Process(Data(new AudioBusData(1, input.Buffers, default, default), new AudioBusData(1, output.Buffers, default, default)));
+        Assert.All(output.Channel(0).ToArray(), sample => Assert.Equal(0f, sample));
+        Assert.All(output.Channel(1).ToArray(), sample => Assert.Equal(0f, sample));
+
+        output.LeaveOut();
+        host.Process(Data(new AudioBusData(1, input.Buffers, default, default), new AudioBusData(1, output.Buffers, default, default)));
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public unsafe void A_Point_That_Is_No_Number_Changes_Nothing(double value)
+    {
+        int[] ids = [.. ParameterTable.All.Select(info => PluginIdentity.ToVst3Id(info.Id)), PluginIdentity.BypassId];
+        foreach (var id in ids)
+        {
+            // Two hosts send the same good point; one of them sends a bad one after it, and in the next block nothing else.
+            EmptySpaceProcessor good = Prepared(), bad = Prepared();
+            using var input = new NativeBus(2, Block);
+            using var goodOutput = new NativeBus(2, Block);
+            using var badOutput = new NativeBus(2, Block);
+            for (var block = 0; block < 4; block++)
+            {
+                Fill(input, block);
+                var goodPoints = block == 1 ? new ParameterQueues((id, [(10, 0.7)])) : new ParameterQueues();
+                var badPoints = block switch
+                {
+                    1 => new ParameterQueues((id, [(10, 0.7), (100, value)])),
+                    2 => new ParameterQueues((id, [(100, value)])),
+                    _ => new ParameterQueues()
+                };
+
+                ((IAudioProcessor)good).Process(Data(new AudioBusData(1, input.Buffers, goodPoints.Changes, default), new AudioBusData(1, goodOutput.Buffers, default, default)));
+                ((IAudioProcessor)bad).Process(Data(new AudioBusData(1, input.Buffers, badPoints.Changes, default), new AudioBusData(1, badOutput.Buffers, default, default)));
+
+                Assert.Equal(goodOutput.Channel(0).ToArray(), badOutput.Channel(0).ToArray());
+                Assert.Equal(goodOutput.Channel(1).ToArray(), badOutput.Channel(1).ToArray());
+            }
+
+            Assert.Equal(State(good), State(bad));
+        }
+    }
+
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(1e30f)]
+    [InlineData(1.8e38f)]
+    public unsafe void A_Sample_That_Is_No_Sound_Does_Not_Get_Through(float sample)
+    {
+        IAudioProcessor host = Prepared();
+        using var input = new NativeBus(2, Block);
+        using var output = new NativeBus(2, Block);
+        for (var block = 0; block < 60; block++)
+        {
+            Fill(input, block);
+            if (block == 20)
+            {
+                input.Channel(0)[100] = sample;
+                input.Channel(1)[100] = sample;
+            }
+
+            host.Process(Data(new AudioBusData(1, input.Buffers, default, default), new AudioBusData(1, output.Buffers, default, default)));
+            for (var channel = 0; channel < 2; channel++)
+            {
+                foreach (var heard in output.Channel(channel))
+                    Assert.InRange(heard, -2f, 2f);
+            }
+        }
     }
 
     [Fact]

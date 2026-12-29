@@ -101,6 +101,19 @@ public class ControllerTests
     }
 
     [Fact]
+    public void A_Value_That_Is_No_Number_Shows_As_The_Default()
+    {
+        var (controller, _) = Open();
+        var parameters = new EditorParameters(controller);
+        foreach (var info in ParameterTable.All)
+        {
+            ((IAudioController)controller).SetParameterNormalized(Id(info.Id), double.NaN);
+
+            Assert.Equal(info.Default, parameters.Get(info.Id));
+        }
+    }
+
+    [Fact]
     public void The_Processors_State_Becomes_The_Displayed_Values()
     {
         var processor = new EmptySpaceProcessor();

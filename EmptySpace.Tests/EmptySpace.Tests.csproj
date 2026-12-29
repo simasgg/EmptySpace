@@ -5,6 +5,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- The "allocates 0 bytes" tests read the thread's allocation counter. It moves by itself when a
+         background collection was already running as the thread got its allocation area, which made these
+         tests fail now and then on a busy machine. Without background collections it stays put. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,6 +24,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\EmptySpace.Dsp\EmptySpace.Dsp.csproj" />
+  </ItemGroup>
+
+  <!-- The recorded sound is not in the repository. Where its folder exists, the sound is checked with the other tests. -->
+  <ItemGroup Condition="Exists('..\qa\baseline')">
+    <Compile Include="..\qa\baseline\*.cs;..\qa\baseline\tests\*.cs" Exclude="..\qa\baseline\Program.cs;..\qa\baseline\Native.cs" LinkBase="Baseline" />
+    <None Include="..\qa\baseline\renders.json" Link="Baseline\renders.json" CopyToOutputDirectory="PreserveNewest" TargetPath="renders.json" />
   </ItemGroup>
 
 </Project>

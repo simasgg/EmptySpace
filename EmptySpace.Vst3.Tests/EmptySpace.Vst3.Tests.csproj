@@ -12,6 +12,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
+    <!-- For the test that counts allocated bytes; the reason is in EmptySpace.Tests.csproj. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>
@@ -30,6 +32,10 @@
     <ProjectReference Include="..\EmptySpace.Dsp\EmptySpace.Dsp.csproj" />
     <ProjectReference Include="..\EmptySpace.Ui\EmptySpace.Ui.csproj" />
     <ProjectReference Include="..\EmptySpace.Vst3\EmptySpace.Vst3.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\EmptySpace.Tests\BrokenCore.cs" Link="BrokenCore.cs" />
   </ItemGroup>
 
 </Project>

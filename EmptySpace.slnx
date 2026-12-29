@@ -17,6 +17,9 @@
   </Project>
   <Project Path="EmptySpace.TestHarness/EmptySpace.TestHarness.csproj" />
   <Project Path="EmptySpace.Tests/EmptySpace.Tests.csproj" />
+  <Project Path="EmptySpace.Vst2.Tests/EmptySpace.Vst2.Tests.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="EmptySpace.Vst3.Tests/EmptySpace.Vst3.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>

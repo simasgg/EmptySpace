@@ -135,6 +135,16 @@ public class RendererTests
         Assert.True(renderer.Frozen);
     }
 
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void A_Sample_That_Is_No_Number_Is_Not_Silence(float sample)
+    {
+        Assert.True(BlockRenderer.IsSilent([0f, 0f, 0f]));
+        Assert.False(BlockRenderer.IsSilent([0f, sample, 0f]));
+    }
+
     [Fact]
     public void An_Empty_Input_Renders_Silence_In()
     {

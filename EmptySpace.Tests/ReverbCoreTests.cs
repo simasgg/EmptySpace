@@ -172,6 +172,66 @@ public class ReverbCoreTests
         Assert.True(MaxStep(left, flip, flip + window) <= MaxStep(left, flip - window, flip) * 2f);
     }
 
+    /// <summary>A preset as it is after a host kept it: every value went through 0 to 1, so 15 ms are a hair more than 15.</summary>
+    private static void Pick(ReverbCore core, ReverbPreset preset, ReverbMode mode)
+    {
+        foreach (var info in ParameterTable.All)
+            core.Set(info.Id, info.FromNormalized(info.ToNormalized(preset.ValueOf(info.Id))));
+
+        core.Set(ParamId.Mode, (float)mode);
+    }
+
+    public static TheoryData<ReverbMode, int> EnginesAndRates
+    {
+        get
+        {
+            var data = new TheoryData<ReverbMode, int>();
+            foreach (var rate in new[] { 44100, 48000, 88200, 96000, 192000 })
+            {
+                data.Add(ReverbMode.Plate, rate);
+                data.Add(ReverbMode.Freeverb, rate);
+            }
+
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(EnginesAndRates))]
+    public void Every_Preset_Plays_After_The_Host_Sets_Up_Twice(ReverbMode mode, int sampleRate)
+    {
+        var input = Signal(sampleRate / 2);
+        foreach (var preset in ReverbPresets.All)
+        {
+            var core = new ReverbCore();
+            core.EnsureCapacity(512);
+            core.Prepare(sampleRate);
+            Pick(core, preset, mode);
+            Render(core, Signal(512), 512);
+            core.Prepare(sampleRate);
+
+            var (left, right) = Render(core, input, 512);
+
+            Assert.All(left.Concat(right).Chunk(512), block => Assert.True(block.All(float.IsFinite), preset.Name));
+            Assert.True(left[^512..].Any(sample => sample != 0f), preset.Name);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(EnginesAndRates))]
+    public void PreDelay_Can_Be_Turned_To_Zero_While_It_Plays(ReverbMode mode, int sampleRate)
+    {
+        var core = Make();
+        core.Prepare(sampleRate);
+        core.Set(ParamId.Mode, (float)mode);
+        var input = Signal(2 * sampleRate);
+
+        var (left, right) = Render(core, input, 512, (sampleRate / 4, c => c.Set(ParamId.PreDelay, 0f)));
+
+        Assert.True(left.Concat(right).All(float.IsFinite));
+        Assert.Contains(left[^512..], sample => sample != 0f);
+    }
+
     [Fact]
     public void Freeze_Is_Reported_For_The_Tail()
     {

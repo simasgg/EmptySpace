@@ -14,6 +14,16 @@ public class ParameterTableTests
     private static ParamInfo Get(ParamId id) => ParameterTable.Get(id);
 
     [Fact]
+    public void A_Value_That_Is_No_Number_Is_The_Default()
+    {
+        foreach (var info in ParameterTable.All)
+        {
+            Assert.Equal(info.Default, info.FromNormalized(float.NaN));
+            Assert.Equal(info.Default, info.Clamp(float.NaN));
+        }
+    }
+
+    [Fact]
     public void Layout_Is_Pinned()
     {
         string[] expected = ["Mix", "Size", "Damping", "Width", "PreDelay", "Freeze", "Mode", "Bass", "ModDepth", "ModRate", "HighCut", "LowCut", "Diffusion", "ModShape"];

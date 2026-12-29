@@ -1,3 +1,4 @@
+using EmptySpace.Dsp.Parameters;
 using EmptySpace.Dsp.Shared;
 
 namespace EmptySpace.Tests;
@@ -81,5 +82,85 @@ public class PreDelayLineTests
 
         Assert.True(baseline > 0.02f, $"test setup: expected a lively baseline slew, got {baseline}");
         Assert.True(sweepMax < baseline * 3f, $"delay sweep clicked: sweepMax={sweepMax} vs baseline={baseline} (a jump would be ~{2 * amp})");
+    }
+
+    public static TheoryData<int> Rates => [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000];
+
+    /// <summary>
+    /// The length an engine asks for when a host sets this many milliseconds. The value comes as a host sends it, as a
+    /// number from 0 to 1: 15 ms are then a hair more than 15, and that hair is what these tests are about.
+    /// </summary>
+    private static float Samples(int milliseconds, int sampleRate) => (float)(ParameterTable.Get(ParamId.PreDelay).FromNormalized((float)(milliseconds / 200.0)) * (double)sampleRate / 1000.0);
+
+    [Theory]
+    [MemberData(nameof(Rates))]
+    public void Every_Whole_Millisecond_Is_Held_All_The_Way_Round(int sampleRate)
+    {
+        const float step = 0.01f;
+        var ring = (int)(sampleRate * MaxDelayMs / 1000f) + 2;
+        var line = new PreDelayLine();
+        line.SetSampleRate(sampleRate, MaxDelayMs, SmoothTime);
+
+        for (var milliseconds = 0; milliseconds <= 200; milliseconds++)
+        {
+            // As when the host sets the plugin up again: the tap starts at its target, without a glide.
+            var delay = Samples(milliseconds, sampleRate);
+            line.SetDelaySamples(delay);
+            line.Clear();
+
+            var worst = 0f;
+            for (var i = 0; i < 2 * ring; i++)
+            {
+                var output = line.Process(MathF.Sin(i * step));
+                if (i > delay + 1f)
+                    worst = MathF.Max(worst, MathF.Abs(output - MathF.Sin((i - delay) * step)));
+            }
+
+            Assert.True(worst < 1e-3f, $"{milliseconds} ms: {worst} away from the input {delay} samples ago");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Rates))]
+    public void A_Glide_To_Zero_Ends_On_The_Input_Itself(int sampleRate)
+    {
+        var line = new PreDelayLine();
+        line.SetSampleRate(sampleRate, MaxDelayMs, SmoothTime);
+
+        foreach (var from in new[] { 200, 10, 1 })
+        {
+            line.SetDelaySamples(Samples(from, sampleRate));
+            line.Clear();
+            line.SetDelaySamples(0f);
+
+            var last = 2 * sampleRate;
+            for (var i = 0; i < last; i++)
+            {
+                var input = MathF.Sin(i * 0.05f);
+                var output = line.Process(input);
+                if (i > last - sampleRate / 2 && output != input)
+                    Assert.Fail($"from {from} ms, sample {i}: {output} instead of {input}");
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Rates))]
+    public void A_Glide_Through_Every_Millisecond_Stays_On_The_Signal(int sampleRate)
+    {
+        var line = new PreDelayLine();
+        line.SetSampleRate(sampleRate, MaxDelayMs, SmoothTime);
+        var random = new Random(1);
+        var loudest = 0f;
+        for (var i = 0; i < 400; i++)
+        {
+            // Up to 200 ms and down again, then anywhere; the last value is not always reached.
+            var milliseconds = i <= 200 ? i : random.Next(201);
+            line.SetDelaySamples(Samples(milliseconds, sampleRate));
+            for (var n = random.Next(sampleRate / 10); n >= 0; n--)
+                loudest = MathF.Max(loudest, MathF.Abs(line.Process((n & 64) != 0 ? 0.5f : -0.5f)));
+        }
+
+        Assert.Equal(0.5f, loudest);
     }
 }

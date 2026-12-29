@@ -6,9 +6,9 @@
 .DESCRIPTION
     1. Builds the solution for x64 Release - the build lays out the VST2 deploy folder and the
        VST3 bundle.
-    2. Runs both test suites (Steinberg's VST3 validator included) and loads the Release plugins
-       natively with tools\Test-PluginLoad.ps1, each on its own and both in one process
-       (skip with -SkipTests).
+    2. Runs the test suites (Steinberg's VST3 validator included), loads the Release plugins
+       natively with tools\Test-PluginLoad.ps1, each on its own and both in one process, and tries
+       step 4 with broken downloads (tools\Test-Release.ps1). -SkipTests skips all of it.
     3. With -SignCommand, signs our binaries (the installer is signed as ISCC writes it).
     4. Downloads the bundled prerequisites into installer\redist (cached; gitignored). A download or
        a cached copy without Microsoft's signature is not used.
@@ -294,6 +294,11 @@ if (-not $SkipTests)
 {
     Write-Step 'Running the test suites'
     Invoke-Checked 'EmptySpace.Tests' { & $dotnet test (Join-Path $root 'EmptySpace.Tests\EmptySpace.Tests.csproj') -c Release --nologo -v quiet }
+    if ($includeVst2)
+    {
+        Invoke-Checked 'EmptySpace.Vst2.Tests' { & $dotnet test (Join-Path $root 'EmptySpace.Vst2.Tests\EmptySpace.Vst2.Tests.csproj') -c Release -p:Platform=x64 --nologo -v quiet }
+    }
+
     Invoke-Checked 'EmptySpace.Vst3.Tests' { & $dotnet test (Join-Path $root 'EmptySpace.Vst3.Tests\EmptySpace.Vst3.Tests.csproj') -c Release -p:Platform=x64 --nologo -v quiet }
 
     Write-Step 'Loading the Release plugins natively (tools\Test-PluginLoad.ps1)'
@@ -307,6 +312,9 @@ if (-not $SkipTests)
     {
         Invoke-LoadTest 'Test-PluginLoad (both formats in one process)' $plugins -SameProcess
     }
+
+    Write-Step 'Trying the download of the prerequisites (tools\Test-Release.ps1)'
+    Invoke-Checked 'Test-Release' { & $ps51 -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\Test-Release.ps1') -Iscc (Find-Iscc) }
 }
 
 # --- 3. sign ----------------------------------------------------------------------------------

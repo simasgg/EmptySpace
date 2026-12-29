@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using NPlug;
+using NPlug.Backend;
 
 namespace EmptySpace.Vst3.Tests;
 
@@ -107,6 +109,16 @@ internal sealed unsafe class NativeBus : IDisposable
 
     public Span<float> Channel(int channel) => new(channels[channel], frames);
 
+    /// <summary>What a host does that has no memory for the bus: the channels are there, their pointers are null.</summary>
+    public void LeaveOut()
+    {
+        for (var c = 0; c < channelCount; c++)
+        {
+            NativeMemory.Free(channels[c]);
+            channels[c] = null;
+        }
+    }
+
     public void Dispose()
     {
         for (var c = 0; c < channelCount; c++)
@@ -115,6 +127,73 @@ internal sealed unsafe class NativeBus : IDisposable
         NativeMemory.Free(channels);
         NativeMemory.Free(bus);
     }
+}
+
+/// <summary>The parameter points of one block as a host hands them over: a queue for each parameter, its points in order.</summary>
+internal sealed class ParameterQueues(params (int Id, (int Offset, double Value)[] Points)[] queues) : IAudioParameterChangesBackend, IAudioParameterValueQueueBackend
+{
+    private int current;
+
+    public AudioParameterChanges Changes => NewChanges(this, 1);
+
+    public int GetParameterCount(in AudioParameterChanges changes) => queues.Length;
+
+    public AudioParameterValueQueue GetParameterData(in AudioParameterChanges changes, int index)
+    {
+        current = index;
+
+        return NewQueue(this, 1);
+    }
+
+    public AudioParameterValueQueue AddParameterData(in AudioParameterChanges changes, AudioParameterId id, out int index) => throw new NotSupportedException();
+
+    public AudioParameterId GetParameterId(in AudioParameterValueQueue queue) => new(queues[current].Id);
+
+    public int GetPointCount(in AudioParameterValueQueue queue) => queues[current].Points.Length;
+
+    public double GetPoint(in AudioParameterValueQueue queue, int index, out int offset)
+    {
+        (offset, var value) = queues[current].Points[index];
+
+        return value;
+    }
+
+    public int AddPoint(in AudioParameterValueQueue queue, int offset, double value) => throw new NotSupportedException();
+
+    [UnsafeAccessor(UnsafeAccessorKind.Constructor)]
+    private static extern AudioParameterChanges NewChanges(IAudioParameterChangesBackend backend, nint context);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Constructor)]
+    private static extern AudioParameterValueQueue NewQueue(IAudioParameterValueQueueBackend backend, nint context);
+}
+
+/// <summary>The controller as a host has it: made by the exported factory and called through its table of functions.</summary>
+internal sealed unsafe class NativeController : IDisposable
+{
+    private static readonly Guid EditController = new("DCD7BBE3-7742-448D-A874-AACC979C759E");
+
+    private readonly void* controller;
+
+    public NativeController()
+    {
+        var factory = (void*)EmptySpaceFactory.Create().Export();
+        var classId = PluginIdentity.ControllerClassId;
+        var interfaceId = EditController;
+        void* created = null;
+        var result = ((delegate* unmanaged[MemberFunction]<void*, Guid*, Guid*, void**, int>)Function(factory, 6))(factory, &classId, &interfaceId, &created);
+        Assert.Equal(0, result);
+        controller = created;
+    }
+
+    /// <summary>IEditController::normalizedParamToPlain.</summary>
+    public double ToPlain(int id, double normalized) => ((delegate* unmanaged[MemberFunction]<void*, uint, double, double>)Function(controller, 12))(controller, (uint)id, normalized);
+
+    /// <summary>IEditController::plainParamToNormalized.</summary>
+    public double ToNormalized(int id, double plain) => ((delegate* unmanaged[MemberFunction]<void*, uint, double, double>)Function(controller, 13))(controller, (uint)id, plain);
+
+    public void Dispose() => ((delegate* unmanaged[MemberFunction]<void*, uint>)Function(controller, 2))(controller);
+
+    private static void* Function(void* instance, int index) => (*(void***)instance)[index];
 }
 
 /// <summary>Runs a piece of UI work on its own STA thread, as a host's UI thread is, and rethrows what it threw.</summary>

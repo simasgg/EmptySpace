@@ -190,8 +190,9 @@ native); the solution defines only x64, so a plain solution build just works.
 # Build everything -> the VST2 deploy folder and the VST3 bundle
 dotnet build EmptySpace.slnx
 
-# Tests: the DSP, then the VST3 module (incl. Steinberg's validator)
+# Tests: the DSP, then the VST2 and the VST3 as a host drives them (incl. Steinberg's validator)
 dotnet test EmptySpace.Tests/EmptySpace.Tests.csproj
+dotnet test EmptySpace.Vst2.Tests/EmptySpace.Vst2.Tests.csproj -p:Platform=x64
 dotnet test EmptySpace.Vst3.Tests/EmptySpace.Vst3.Tests.csproj -p:Platform=x64
 
 # Verify the builds actually load, without a DAW (both formats; -SameProcess for both in one process)
@@ -224,8 +225,8 @@ dotnet run --project EmptySpace.EditorPreview -c Debug -p:Platform=x64
 | `EmptySpace.Vst2` | The VST2 plugin (VST.NET): parameter and buffer adapter. Produces the loadable `deploy/` folder. |
 | `EmptySpace.TestHarness` | Console: WAV in → reverb → WAV out, for fast DSP iteration without a DAW. |
 | `EmptySpace.EditorPreview` | Hosts the editor in a plain window so the GUI can be clicked and debugged in the IDE. |
-| `EmptySpace.Tests`, `EmptySpace.Vst3.Tests` | xUnit tests for the DSP and the VST3 module, including the allocation, block-size-invariance and validator checks. |
-| `installer/`, `tools/` | Inno Setup script and licences for the installer; the no-DAW plugin load check; the release script's download of Microsoft's runtimes. |
+| `EmptySpace.Tests`, `EmptySpace.Vst2.Tests`, `EmptySpace.Vst3.Tests` | xUnit tests for the DSP and for both plugins as a host drives them, including the allocation, block-size-invariance and validator checks. |
+| `installer/`, `tools/` | Inno Setup script and licences for the installer; the no-DAW plugin load check; the release script's download of Microsoft's runtimes, and its test. |
 
 ---
 
