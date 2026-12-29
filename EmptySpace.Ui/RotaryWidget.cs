@@ -14,16 +14,34 @@ internal abstract class RotaryWidget(string name, IEditorParameters parameters, 
     private const float DragRange = 200f;      // pixels of travel for a full 0..1 sweep
 
     private float dragStart;
+    private float dragOrigin;
+    private float lastDelta;
+    private bool wasFine;
 
     protected float IndicatorAngle => (StartAngle + SweepAngle * Position) * (float)(Math.PI / 180.0);
 
-    public override void OnPress(PointF point) => dragStart = Position;
+    public override void OnPress(PointF point)
+    {
+        dragStart = Position;
+        dragOrigin = 0f;
+        lastDelta = 0f;
+        wasFine = false;
+    }
 
     public override void OnDrag(float deltaY, bool fine)
     {
+        // Shift changes the speed from here on, not the way already travelled.
+        if (fine != wasFine)
+        {
+            dragStart = Position;
+            dragOrigin = lastDelta;
+            wasFine = fine;
+        }
+
+        lastDelta = deltaY;
         var sensitivity = 1f / DragRange * (fine ? 0.25f : 1f);
 
-        SetPosition(dragStart + -deltaY * sensitivity);
+        SetPosition(dragStart - (deltaY - dragOrigin) * sensitivity);
     }
 
     public override void OnWheel(int detents, bool fine) => SetPosition(Position + detents * (fine ? 0.005f : 0.02f));

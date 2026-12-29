@@ -109,12 +109,22 @@ internal sealed class BlockRenderer
             outputRight.AsSpan(0, count).CopyTo(outRight);
     }
 
-    /// <summary>Whether a rendered channel is below the VST3 SDK's silence threshold, for the bus's silence flags.</summary>
+    /// <summary>After an exception in a block: an empty core, and none of the block's points left for the next one.</summary>
+    public void Reset()
+    {
+        eventCount = 0;
+        core.Reset();
+    }
+
+    /// <summary>
+    /// Whether a rendered channel is below the VST3 SDK's silence threshold, for the bus's silence flags. A sample that is
+    /// no number is not silence, hence the comparison this way round: every one with NaN is false.
+    /// </summary>
     public static bool IsSilent(ReadOnlySpan<float> channel)
     {
         foreach (var sample in channel)
         {
-            if (MathF.Abs(sample) > SilenceThreshold)
+            if (!(MathF.Abs(sample) <= SilenceThreshold))
                 return false;
         }
 

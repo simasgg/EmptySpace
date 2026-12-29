@@ -1,40 +1,50 @@
 using EmptySpace.Dsp.Parameters;
 using EmptySpace.Ui;
 using EmptySpace.Vst2.Parameters;
+using Jacobi.Vst.Core;
 
 namespace EmptySpace.Vst2.Editor;
 
 /// <summary>
 /// The shared panel's view of the VST2 parameters. A value reads from the manager's
-/// <c>CurrentValue</c> and an edit writes <c>ActiveParameter.Value</c>, which flows through the
-/// manager to update the value <i>and</i> notify the host (so automation records). An edit is
-/// bracketed by the host automation's begin/end-edit scope (VST2's audioMasterBeginEdit/EndEdit), so a
-/// host records a knob gesture as one touch; without a host (no automation) the bracket is a no-op.
+/// <c>CurrentValue</c>; an edit writes <c>ActiveParameter.Value</c> and tells the host the new value from
+/// 0 to 1, as VST2 has it (so automation records). An edit is bracketed by VST2's audioMasterBeginEdit
+/// and EndEdit, so a host records a knob gesture as one touch. Every begin gets its end, whatever the
+/// host answered to it: many answer 0 and wait for the end all the same. Before the plugin is opened
+/// there is no host, and nothing is sent.
 /// </summary>
-internal sealed class EditorParameters(ReverbParameters parameters) : IEditorParameters
+internal sealed class EditorParameters(ReverbParameters parameters, EmptySpacePlugin plugin) : IEditorParameters
 {
-    private readonly IDisposable?[] edits = new IDisposable?[ParameterTable.Count];
+    private readonly bool[] open = new bool[ParameterTable.Count];
 
-    public float Get(ParamId id) => parameters[id].CurrentValue;
+    private IVstHostCommands20? Host => plugin.Host?.GetInstance<IVstHostCommands20>();
+
+    public float Get(ParamId id) => ParameterTable.Get(id).Clamp(parameters[id].CurrentValue);
 
     public void BeginEdit(ParamId id)
     {
-        var manager = parameters[id];
-        if (edits[(int)id] != null || manager.ActiveParameter is not { } parameter)
+        if (open[(int)id])
             return;
 
-        edits[(int)id] = manager.HostAutomation?.BeginEditParameter(parameter);
+        open[(int)id] = true;
+        Host?.BeginEdit((int)id);
     }
 
     public void Set(ParamId id, float value)
     {
-        var parameter = parameters[id].ActiveParameter;
-        parameter?.Value = value;
+        if (parameters[id].ActiveParameter is not { } parameter || parameter.Value == value)
+            return;
+
+        parameter.Value = value;
+        Host?.SetParameterAutomated((int)id, parameter.NormalizedValue);
     }
 
     public void EndEdit(ParamId id)
     {
-        edits[(int)id]?.Dispose();
-        edits[(int)id] = null;
+        if (!open[(int)id])
+            return;
+
+        open[(int)id] = false;
+        Host?.EndEdit((int)id);
     }
 }

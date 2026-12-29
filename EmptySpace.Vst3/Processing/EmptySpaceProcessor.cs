@@ -1,5 +1,6 @@
 using System.Runtime;
 using EmptySpace.Dsp.Parameters;
+using EmptySpace.Dsp.Shared;
 using EmptySpace.Vst3.Parameters;
 using NPlug;
 using NPlug.IO;
@@ -14,7 +15,9 @@ namespace EmptySpace.Vst3.Processing;
 /// <see cref="SaveState"/> read. A block without audio (the host flushing parameters) applies them at
 /// once. <see cref="Process"/> is overridden whole, so NPlug's built-in parameter and bypass handling
 /// never run: bypass is the core's soft bypass, with the engines still running. The output bus's
-/// silence flags follow what was actually rendered.
+/// silence flags follow what was actually rendered. A point that is no number is left out, and an
+/// exception costs its block the reverb and no more: the dry input goes out, and the next block starts
+/// with an empty core.
 ///
 /// The tail is 4 s at the current rate, and infinite while Freeze holds it — answered live by
 /// re-implementing the one interface member NPlug fixes at construction. State is
@@ -53,6 +56,20 @@ internal sealed class EmptySpaceProcessor : AudioProcessor<EmptySpaceModel>, IAu
 
     protected override void Process(in AudioProcessData data)
     {
+        try
+        {
+            ProcessBlock(data);
+        }
+        catch (Exception)
+        {
+            // NPlug would only tell the host that the block failed, with whatever was in the output left as it is.
+            Renderer.Reset();
+            PassInput(data);
+        }
+    }
+
+    private void ProcessBlock(in AudioProcessData data)
+    {
         var renderer = Renderer;
         var model = Model;
         var parameters = model.TableParameters;
@@ -67,18 +84,19 @@ internal sealed class EmptySpaceProcessor : AudioProcessor<EmptySpaceModel>, IAu
         {
             var queue = changes.GetParameterData(i);
             var points = queue.PointCount;
-            if (points <= 0)
-                continue;
-
             var id = queue.ParameterId;
-            var last = 0.0;
+            var last = double.NaN;
             for (var p = 0; p < points; p++)
             {
-                last = queue.GetPoint(p, out var offset);
-                renderer.AddParameter(offset, id.Value, last);
+                var value = queue.GetPoint(p, out var offset);
+                if (!double.IsFinite(value))
+                    continue;
+
+                renderer.AddParameter(offset, id.Value, value);
+                last = value;
             }
 
-            if (model.TryGetParameterById(id, out var parameter))
+            if (double.IsFinite(last) && model.TryGetParameterById(id, out var parameter))
                 parameter.NormalizedValue = last;
         }
 
@@ -107,5 +125,18 @@ internal sealed class EmptySpaceProcessor : AudioProcessor<EmptySpaceModel>, IAu
         output.SetChannelSilence(0, BlockRenderer.IsSilent(left));
         if (output.ChannelCount > 1)
             output.SetChannelSilence(1, BlockRenderer.IsSilent(right));
+    }
+
+    private void PassInput(in AudioProcessData data)
+    {
+        if (data.SampleCount <= 0 || data.Output.BusCount == 0)
+            return;
+
+        ref readonly var setup = ref ProcessSetupData;
+        ref var output = ref data.Output[0];
+        output.SilenceFlags = 0;
+        var inputs = data.Input.BusCount > 0 ? data.Input[0].ChannelCount : 0;
+        for (var channel = 0; channel < output.ChannelCount; channel++)
+            ReverbCore.PassInput(channel < inputs ? data.Input[0].GetChannelSpanAsFloat32(setup, data, channel) : default, output.GetChannelSpanAsFloat32(setup, data, channel));
     }
 }

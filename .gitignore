@@ -511,3 +511,7 @@ emptyspace_*.wav
 # CODE-REVIEW.md, ...); only the README is published.
 *.md
 !README.md
+
+# The review's material, the recorded sound and the design sketches stay local too. Nothing tracked needs them.
+/qa/
+/design/

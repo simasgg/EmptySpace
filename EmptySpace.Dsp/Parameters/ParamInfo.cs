@@ -80,11 +80,13 @@ public sealed class ParamInfo
     /// <summary>VST3's step count: 0 for a continuous parameter, the number of choices minus one otherwise.</summary>
     public int StepCount => Kind == ParamKind.Continuous ? 0 : Items.Count - 1;
 
-    public float Clamp(float value) => Math.Clamp(value, Min, Max);
+    /// <summary>The value held to the range; the default for one that is no number.</summary>
+    public float Clamp(float value) => float.IsNaN(value) ? Default : Math.Clamp(value, Min, Max);
 
     public float ToNormalized(float value) => Math.Clamp((value - Min) / Range, 0f, 1f);
 
-    public float FromNormalized(float normalized) => Min + Math.Clamp(normalized, 0f, 1f) * Range;
+    /// <summary>The plain value of a host's 0..1, held to that range; the default for one that is no number.</summary>
+    public float FromNormalized(float normalized) => float.IsNaN(normalized) ? Default : Min + Math.Clamp(normalized, 0f, 1f) * Range;
 
     public string Format(float value) => Display switch
     {

@@ -65,7 +65,8 @@ Fourteen parameters, all host-automatable. The editor polls them every 33 ms, so
 the host moves the knobs live, and every knob gesture is reported back to the host as one touch so
 automation records. A VST3 host lists them by the panel's words (Decay, Pre-Delay, Engine, High
 Cut, LFO Shape …); the VST2 keeps the 8-character names below, so 1.1 automation lanes are untouched.
-The VST3 also has a **Bypass** parameter for the host's bypass button — a click-free crossfade.
+The host's bypass button works in both formats, as a click-free crossfade; the VST3 lists it as a
+**Bypass** parameter.
 
 ### Main
 
@@ -224,7 +225,7 @@ dotnet run --project EmptySpace.EditorPreview -c Debug -p:Platform=x64
 | `EmptySpace.TestHarness` | Console: WAV in → reverb → WAV out, for fast DSP iteration without a DAW. |
 | `EmptySpace.EditorPreview` | Hosts the editor in a plain window so the GUI can be clicked and debugged in the IDE. |
 | `EmptySpace.Tests`, `EmptySpace.Vst3.Tests` | xUnit tests for the DSP and the VST3 module, including the allocation, block-size-invariance and validator checks. |
-| `installer/`, `tools/` | Inno Setup script and licences for the installer; the no-DAW plugin load check. |
+| `installer/`, `tools/` | Inno Setup script and licences for the installer; the no-DAW plugin load check; the release script's download of Microsoft's runtimes. |
 
 ---
 

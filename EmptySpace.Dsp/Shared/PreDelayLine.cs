@@ -56,6 +56,11 @@ internal sealed class PreDelayLine
         if (readPos < 0f)
             readPos += len;
 
+        // A tap less than half a rounding step behind the write position comes out of that sum as len itself, one past
+        // the end: where the ring starts again.
+        if (readPos >= len)
+            readPos = 0f;
+
         var i0 = (int)readPos;
         var frac = readPos - i0;
         var i1 = i0 + 1;

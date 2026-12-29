@@ -13,7 +13,8 @@ namespace EmptySpace.Vst2;
 /// <see cref="Process"/> on the audio thread, so the steady-state path is allocation-free: each block
 /// hands the core the managers' current values (it applies only what changed) and the host's buffers
 /// as spans; the core's scratch is (re)sized only when the sample rate or block size changes, both
-/// delivered off the audio thread.
+/// delivered off the audio thread. An exception costs its block the reverb and no more: the dry input
+/// goes out, and the next block starts with an empty core.
 /// </summary>
 internal sealed class AudioProcessor(ReverbParameters parameters) : VstPluginAudioProcessor(AudioInputCount, AudioOutputCount, (int)(TailSeconds * 44100), noSoundInStop: false), IVstPluginBypass
 {
@@ -56,11 +57,31 @@ internal sealed class AudioProcessor(ReverbParameters parameters) : VstPluginAud
 
     public override void Process(VstAudioBuffer[] inChannels, VstAudioBuffer[] outChannels)
     {
+        try
+        {
+            ProcessBlock(inChannels, outChannels);
+        }
+        catch (Exception)
+        {
+            // VST.NET would answer it with a message box on the audio thread, one for every block, and the host hangs behind it.
+            core.Reset();
+            PassInput(inChannels, outChannels);
+        }
+    }
+
+    private void ProcessBlock(VstAudioBuffer[] inChannels, VstAudioBuffer[] outChannels)
+    {
         for (var i = 0; i < parameters.Count; i++)
             core.Set((ParamId)i, parameters[(ParamId)i].CurrentValue);
 
         VstAudioBuffer outL = outChannels[0], outR = outChannels[1];
         var count = outL.SampleCount;
         core.Process(inChannels[0].AsReadOnlySpan()[..count], inChannels[1].AsReadOnlySpan()[..count], outL.AsSpan(), outR.AsSpan());
+    }
+
+    private static void PassInput(VstAudioBuffer[] inChannels, VstAudioBuffer[] outChannels)
+    {
+        for (var channel = 0; channel < outChannels.Length; channel++)
+            ReverbCore.PassInput(channel < inChannels.Length ? inChannels[channel].AsReadOnlySpan() : default, outChannels[channel].AsSpan());
     }
 }

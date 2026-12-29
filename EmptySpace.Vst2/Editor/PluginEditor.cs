@@ -12,7 +12,7 @@ namespace EmptySpace.Vst2.Editor;
 /// (<c>EmptySpace.Ui</c>) in the host-provided parent window; the panel reaches the parameters
 /// through <see cref="EditorParameters"/>.
 /// </summary>
-internal sealed class PluginEditor(ReverbParameters parameters) : PluginEditorHost(new EditorParameters(parameters), FormatLabel), IVstPluginEditor
+internal sealed class PluginEditor(ReverbParameters parameters, EmptySpacePlugin plugin) : PluginEditorHost(new EditorParameters(parameters, plugin), FormatLabel), IVstPluginEditor
 {
     private const string FormatLabel = "EmptySpace VST2";
 

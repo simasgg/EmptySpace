@@ -92,6 +92,8 @@ internal sealed class ReverbEditorControl : UserControl
     private PresetBarWidget? presetBar;
     private Widget? active;
     private float dragStartY;
+    private bool dragged;
+    private bool draggedBefore;
     private float titleSplitX = -1f;
     private bool lastFreeverbActive;
     private bool lastDriftActive;
@@ -224,6 +226,8 @@ internal sealed class ReverbEditorControl : UserControl
         }
 
         active = Find(e.Location);
+        draggedBefore = dragged;
+        dragged = false;
         if (active == null)
             return;
 
@@ -248,6 +252,8 @@ internal sealed class ReverbEditorControl : UserControl
             return;
         }
 
+        // A hand that shakes by a pixel still double-clicks.
+        dragged |= Math.Abs(e.Y - dragStartY) > 1f;
         active.OnDrag(e.Y - dragStartY, (ModifierKeys & Keys.Shift) == Keys.Shift);
         InvalidateWidget(active.HitBounds);
     }
@@ -276,19 +282,12 @@ internal sealed class ReverbEditorControl : UserControl
             return;
         }
 
-        var widget = Find(e.Location);
-        if (widget == null)
+        // This comes with the second release, wherever the pointer is by then. What was pressed is the active widget, its
+        // edit still open, and after a drag in either press it is no double-click.
+        if (active == null || dragged || draggedBefore)
             return;
 
-        // The second press of a double-click already opened an edit on this widget; anything else is a one-off.
-        var oneOff = widget != active;
-        if (oneOff)
-            parameters?.BeginEdit(widget.Id);
-
-        widget.OnReset();
-        if (oneOff)
-            parameters?.EndEdit(widget.Id);
-
+        active.OnReset();
         Invalidate();
     }
 

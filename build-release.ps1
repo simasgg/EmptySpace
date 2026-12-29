@@ -10,7 +10,8 @@
        natively with tools\Test-PluginLoad.ps1, each on its own and both in one process
        (skip with -SkipTests).
     3. With -SignCommand, signs our binaries (the installer is signed as ISCC writes it).
-    4. Downloads the bundled prerequisites into installer\redist (cached; gitignored).
+    4. Downloads the bundled prerequisites into installer\redist (cached; gitignored). A download or
+       a cached copy without Microsoft's signature is not used.
     5. Compiles installer\EmptySpace.iss with Inno Setup 6.
     6. Packs the portable zips (VST3, VST2), each with the licences.
     7. Writes RELEASE-NOTES-<version>.md, the text for the GitHub release: the lead of the version's
@@ -69,6 +70,8 @@ $changelog    = Join-Path $root 'CHANGELOG.md'
 $loadTest     = Join-Path $root 'tools\Test-PluginLoad.ps1'
 $ps51         = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 
+. (Join-Path $root 'tools\Release.ps1')
+
 # Prerequisites bundled into the installer. Both are permanent Microsoft "latest" redirects.
 $prerequisites = @(
     @{ Name = 'windowsdesktop-runtime-win-x64.exe'
@@ -85,11 +88,6 @@ function Write-Step($message)
 {
     Write-Host ''
     Write-Host "==> $message" -ForegroundColor Cyan
-}
-
-function Format-Size($bytes)
-{
-    return '{0:N1} MB' -f ($bytes / 1MB)
 }
 
 function Invoke-Checked([string]$what, [scriptblock]$command)
@@ -336,33 +334,7 @@ if (-not (Test-Path $redistDir))
 
 foreach ($prerequisite in $prerequisites)
 {
-    $target = Join-Path $redistDir $prerequisite.Name
-    if ($RefreshDownloads -and (Test-Path $target))
-    {
-        Remove-Item $target -Force
-    }
-    if (Test-Path $target)
-    {
-        Write-Host ("    cached   {0} {1} ({2})" -f $prerequisite.Name, (Get-Item $target).VersionInfo.FileVersion, (Format-Size (Get-Item $target).Length))
-        continue
-    }
-    if ($SkipDownload)
-    {
-        throw "$($prerequisite.Name) is missing from $redistDir and -SkipDownload was given."
-    }
-
-    Write-Host "    download $($prerequisite.What)..."
-    $progressPreferenceBefore = $ProgressPreference
-    $ProgressPreference = 'SilentlyContinue'      # Invoke-WebRequest is ~10x faster without it
-    try
-    {
-        Invoke-WebRequest -Uri $prerequisite.Url -OutFile $target -UseBasicParsing
-    }
-    finally
-    {
-        $ProgressPreference = $progressPreferenceBefore
-    }
-    Write-Host ("    saved    {0} {1} ({2})" -f $prerequisite.Name, (Get-Item $target).VersionInfo.FileVersion, (Format-Size (Get-Item $target).Length))
+    Save-Prerequisite $prerequisite $redistDir -Refresh:$RefreshDownloads -SkipDownload:$SkipDownload
 }
 
 # --- 5. installer -----------------------------------------------------------------------------

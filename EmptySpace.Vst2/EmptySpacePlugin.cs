@@ -37,7 +37,12 @@ internal sealed class EmptySpacePlugin : VstPluginWithServices
         services.AddSingleton<PluginParameters>();
         services.AddSingleton(provider => provider.GetRequiredService<PluginParameters>().ReverbParameters);
         services.AddSingletonAll<PluginPrograms>();
-        services.AddSingletonAll<AudioProcessor>();
+
+        // One object for both interfaces. AddSingletonAll makes one for each: the host would then bypass a processor that never plays.
+        services.AddSingleton<AudioProcessor>();
+        services.AddSingleton<IVstPluginAudioProcessor>(provider => provider.GetRequiredService<AudioProcessor>());
+        services.AddSingleton<IVstPluginBypass>(provider => provider.GetRequiredService<AudioProcessor>());
+
         services.AddSingletonAll<PluginEditor>();
     }
 
