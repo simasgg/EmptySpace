@@ -10,10 +10,14 @@ namespace EmptySpace.Dsp.Shared;
 /// </summary>
 internal sealed class PreDelayLine
 {
+    private const double Landed = 1e-6;
+
     private float[] buffer = [];
     private int write;
-    private float delaySamples;
-    private float delaySamplesTarget;
+
+    // In single precision, the glide would get stuck up to eight samples short of its target.
+    private double delaySamples;
+    private double delaySamplesTarget;
     private float smoothCoeff = 1f;
 
     public void SetSampleRate(double sampleRate, float maxDelayMs, float smoothTimeSeconds)
@@ -32,7 +36,7 @@ internal sealed class PreDelayLine
         var max = buffer.Length - 1;
         if (max < 0)
         {
-            delaySamplesTarget = 0f;
+            delaySamplesTarget = 0.0;
             return;
         }
         delaySamplesTarget = samples < 0f ? 0f : samples > max ? max : samples;
@@ -42,8 +46,11 @@ internal sealed class PreDelayLine
     {
         Array.Clear(buffer);
         write = 0;
-        delaySamples = delaySamplesTarget;
+        Land();
     }
+
+    /// <summary>Ends the glide: the tap is at its target from the next sample on.</summary>
+    public void Land() => delaySamples = delaySamplesTarget;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float Process(float input)
@@ -51,8 +58,14 @@ internal sealed class PreDelayLine
         var len = buffer.Length;
         buffer[write] = input;
 
-        delaySamples += (delaySamplesTarget - delaySamples) * smoothCoeff;
-        var readPos = write - delaySamples;
+        if (delaySamples != delaySamplesTarget)
+        {
+            delaySamples += (delaySamplesTarget - delaySamples) * smoothCoeff;
+            if (Math.Abs(delaySamplesTarget - delaySamples) < Landed)
+                delaySamples = delaySamplesTarget;
+        }
+
+        var readPos = write - (float)delaySamples;
         if (readPos < 0f)
             readPos += len;
 

@@ -73,27 +73,39 @@ public class ReverbCoreTests
     }
 
     [Fact]
-    public void Process_Allocates_Nothing_With_Mode_And_Bypass_Toggled_Every_Block()
+    public void Process_Allocates_Nothing_While_Every_Control_Moves_All_The_Time()
     {
         var core = Make();
         var (left, right) = Signal(512);
         var outLeft = new float[512];
         var outRight = new float[512];
-        for (var k = 0; k < 8; k++)
-            core.Process(left, right, outLeft, outRight);
+        Play(8);
 
         var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var k = 0; k < 1000; k++)
-        {
-            core.Set(ParamId.Mode, k & 1);
-            core.Bypass = (k & 2) != 0;
-            core.Set(ParamId.Diffusion, (k & 4) != 0 ? 0.3f : 0.8f);
-            core.Process(left, right, outLeft, outRight);
-        }
-
+        Play(1000);
         var after = GC.GetAllocatedBytesForCurrentThread();
 
         Assert.Equal(0, after - before);
+
+        void Play(int blocks)
+        {
+            for (var k = 0; k < blocks; k++)
+            {
+                for (var i = 0; i < ParameterTable.Count; i++)
+                {
+                    var info = ParameterTable.Get((ParamId)i);
+                    core.Set(info.Id, (k >> i % 4 & 1) != 0 ? info.Max : info.Min);
+                }
+
+                // An empty reverb that is frozen fills up first; then it holds, for 300 blocks each.
+                core.Set(ParamId.Freeze, k / 300 & 1);
+                if (k % 300 == 0)
+                    core.Reset();
+
+                core.Bypass = (k & 2) != 0;
+                core.Process(left, right, outLeft, outRight);
+            }
+        }
     }
 
     [Fact]
@@ -230,16 +242,5 @@ public class ReverbCoreTests
 
         Assert.True(left.Concat(right).All(float.IsFinite));
         Assert.Contains(left[^512..], sample => sample != 0f);
-    }
-
-    [Fact]
-    public void Freeze_Is_Reported_For_The_Tail()
-    {
-        var core = Make();
-        Assert.False(core.Frozen);
-
-        core.Set(ParamId.Freeze, 1f);
-
-        Assert.True(core.Frozen);
     }
 }

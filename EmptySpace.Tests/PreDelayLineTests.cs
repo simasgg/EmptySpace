@@ -144,6 +144,30 @@ public class PreDelayLineTests
         }
     }
 
+    /// <summary>Between two samples, the tap would be the mean of both: a low-pass on everything the reverb gets.</summary>
+    [Theory]
+    [MemberData(nameof(Rates))]
+    public void A_Glide_Ends_On_The_Very_Sample(int sampleRate)
+    {
+        var line = new PreDelayLine();
+        line.SetSampleRate(sampleRate, MaxDelayMs, SmoothTime);
+        foreach (var milliseconds in new[] { 10, 200, 100, 0, 40, 30, 200, 10 })
+        {
+            var delay = milliseconds * sampleRate / 1000f;
+            line.SetDelaySamples(delay);
+            for (var i = 0; i < sampleRate; i++)
+                line.Process(0f);
+
+            // On whole samples, one sample in is one sample out; else it is the two around the delay.
+            var before = (int)delay;
+            for (var i = 0; i < before + 100; i++)
+            {
+                var expected = i == before ? 1f - (delay - before) : i == before + 1 ? delay - before : 0f;
+                Assert.Equal(expected, line.Process(i == 0 ? 1f : 0f), delay == before ? 0f : 5e-3f);
+            }
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Rates))]
     public void A_Glide_Through_Every_Millisecond_Stays_On_The_Signal(int sampleRate)

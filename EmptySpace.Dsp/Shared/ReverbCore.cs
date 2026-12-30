@@ -18,11 +18,15 @@ namespace EmptySpace.Dsp.Shared;
 /// running, so switching it never clicks and the tail is current when it comes back. At rest it is
 /// exact — not bypassed, the processed signal passes untouched; fully bypassed, the input does.
 ///
+/// The first block after a preparation or a reset starts on the values it finds, without a glide.
+///
+/// FREEZE holds what sounds and lets nothing in. An empty reverb, as in a project that was saved with it on, takes in two
+/// seconds of sound first.
+///
 /// Whatever the host sends, what comes out is finite: a sample that is no number, or far beyond any
 /// sound, counts as silence (bypassed as well), a parameter value that is no number is ignored, and
 /// if an engine goes bad all the same, the block is silent and both engines start again empty.
 ///
-/// This was the VST2 <c>AudioProcessor</c> body, moved verbatim, so the 1.1 render is bit-identical.
 /// <see cref="Process"/> is allocation-free once <see cref="EnsureCapacity"/> has seen the block size
 /// (a larger block than announced grows the scratch once).
 /// </summary>
@@ -38,6 +42,10 @@ public sealed class ReverbCore
     // What builds up most is a constant offset. At the input limit, with the longest decay, it settles at 0.73 million.
     private const float OutputLimit = 1e6f;
 
+    // What an empty reverb takes in before FREEZE holds it, and the level that counts as sound (-80 dBFS).
+    private const float FillSeconds = 2f;
+    private const float SoundLevel = 1e-4f;
+
     private readonly FreeverbEngine freeverb = new();
     private readonly PlateReverbEngine plate = new();
     private readonly float[] values = ParameterTable.CreateDefaults();
@@ -47,8 +55,7 @@ public sealed class ReverbCore
     private float[] dryL = new float[512], dryR = new float[512];
 
     // Engine crossfade: 0 = Freeverb, 1 = Plate. Glides toward the target on a Mode switch.
-    private float modeMix = 1f;
-    private float modeMixTarget = 1f;
+    private Glide modeMix = new() { Value = 1f, Target = 1f };
     private float modeSmoothCoeff = 0.001f;
 
     // Bypass blend: 0 = processed, 1 = dry. Glides toward the target and snaps onto it once within
@@ -65,14 +72,19 @@ public sealed class ReverbCore
     private bool lastFreeze;
     private bool lastModDrift;
 
+    // The next block is the first one after a preparation or a reset.
+    private bool starting = true;
+
+    // The samples of sound that came in since the reverb was last empty. It counts no further than to a full reverb.
+    private int heard;
+    private int full = (int)(FillSeconds * 44100f);
+    private bool filling;
+
     public bool Bypass
     {
         get => bypassTarget > 0f;
         set => bypassTarget = value ? 1f : 0f;
     }
-
-    /// <summary>Whether Freeze is on — the tail is then infinite, which the VST3 module reports to its host.</summary>
-    public bool Frozen => ParameterTable.SwitchOn(values[(int)ParamId.Freeze]);
 
     public float Get(ParamId id) => values[(int)id];
 
@@ -93,14 +105,17 @@ public sealed class ReverbCore
         plate.Prepare(sampleRate, plL.Length);
         modeSmoothCoeff = 1f - MathF.Exp(-1f / (ModeSmoothTimeSeconds * sampleRate));
         bypassSmoothCoeff = 1f - MathF.Exp(-1f / (BypassSmoothTimeSeconds * sampleRate));
+        full = Math.Max(1, (int)(FillSeconds * sampleRate));
+        heard = 0;
         lastMix = -1f;
+        starting = true;
     }
 
-    /// <summary>Empties both engines: the next block starts without a tail. Allocation-free.</summary>
+    /// <summary>Empties both engines: the next block starts without a tail, on the values it finds. Allocation-free.</summary>
     public void Reset()
     {
-        freeverb.Reset();
-        plate.Reset();
+        Empty();
+        starting = true;
     }
 
     /// <summary>Sizes the scratch buffers for blocks of up to <paramref name="count"/> samples (off the audio thread).</summary>
@@ -125,10 +140,17 @@ public sealed class ReverbCore
     {
         var count = outLeft.Length;
         EnsureCapacity(count);
+        ApplyParameters();
+        if (starting && count > 0)
+            Start();
 
+        var untilFull = count;
         for (var i = 0; i < count; i++)
         {
             float xl = Sane(inLeft[i]), xr = Sane(inRight[i]);
+            if (heard < full && MathF.Abs(xl) + MathF.Abs(xr) >= SoundLevel && ++heard == full)
+                untilFull = i + 1;
+
             fvL[i] = xl;
             fvR[i] = xr;
             plL[i] = xl;
@@ -137,17 +159,23 @@ public sealed class ReverbCore
             dryR[i] = xr;
         }
 
-        ApplyParameters();
-        freeverb.Process(fvL, fvR, count);
-        plate.Process(plL, plR, count);
+        var first = filling ? untilFull : count;
+        freeverb.Process(fvL, fvR, first);
+        plate.Process(plL, plR, first);
+        if (first < count)
+        {
+            Freeze(true);
+            freeverb.Process(fvL, fvR, first, count - first);
+            plate.Process(plL, plR, first, count - first);
+        }
 
         // Both engines are looked at, not their mix: there, a huge value of the unheard one cancels the other.
         var sane = true;
         for (var i = 0; i < count; i++)
         {
-            modeMix += (modeMixTarget - modeMix) * modeSmoothCoeff;
-            outLeft[i] = fvL[i] + (plL[i] - fvL[i]) * modeMix;
-            outRight[i] = fvR[i] + (plR[i] - fvR[i]) * modeMix;
+            modeMix.Step(modeSmoothCoeff);
+            outLeft[i] = fvL[i] + (plL[i] - fvL[i]) * modeMix.Value;
+            outRight[i] = fvR[i] + (plR[i] - fvR[i]) * modeMix.Value;
             sane &= MathF.Abs(fvL[i]) + MathF.Abs(fvR[i]) + MathF.Abs(plL[i]) + MathF.Abs(plR[i]) <= OutputLimit;
         }
 
@@ -155,7 +183,7 @@ public sealed class ReverbCore
         {
             outLeft.Clear();
             outRight.Clear();
-            Reset();
+            Empty();
         }
 
         if (bypassMix != 0f || bypassTarget != 0f)
@@ -186,6 +214,36 @@ public sealed class ReverbCore
 
     /// <summary>The sample, or silence for what is no sound. The comparison is false for NaN, too.</summary>
     private static float Sane(float sample) => MathF.Abs(sample) <= InputLimit ? sample : 0f;
+
+    private void Empty()
+    {
+        freeverb.Reset();
+        plate.Reset();
+        heard = 0;
+    }
+
+    private void Freeze(bool freeze)
+    {
+        if (freeze == lastFreeze)
+            return;
+
+        freeverb.Freeze = freeze;
+        plate.Freeze = freeze;
+        lastFreeze = freeze;
+    }
+
+    /// <summary>
+    /// Puts the glides on the values of the first block. A host hands them over only after the preparation: until then
+    /// the engines stand on the defaults, or on what the last project left.
+    /// </summary>
+    private void Start()
+    {
+        freeverb.Land();
+        plate.Land();
+        modeMix.Land();
+        bypassMix = bypassTarget;
+        starting = false;
+    }
 
     private void ApplyBypass(Span<float> outLeft, Span<float> outRight, int count)
     {
@@ -264,12 +322,9 @@ public sealed class ReverbCore
             lastPreDelay = preDelay;
         }
 
-        if (freeze != lastFreeze)
-        {
-            freeverb.Freeze = freeze;
-            plate.Freeze = freeze;
-            lastFreeze = freeze;
-        }
+        // An empty reverb has nothing to hold yet. Frozen, it would let nothing in and stay silent.
+        filling = freeze && (heard == 0 || (filling && heard < full));
+        Freeze(freeze && !filling);
 
         if (modDepth != lastModDepth)
         {
@@ -314,6 +369,6 @@ public sealed class ReverbCore
         }
 
         // Mode: 0 = Plate -> crossfade to 1, 1 = Freeverb -> crossfade to 0
-        modeMixTarget = ParameterTable.SwitchOn(values[(int)ParamId.Mode]) ? 0f : 1f;
+        modeMix.Target = ParameterTable.SwitchOn(values[(int)ParamId.Mode]) ? 0f : 1f;
     }
 }

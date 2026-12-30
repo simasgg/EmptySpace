@@ -43,6 +43,31 @@ public class PluginTests
         return processor;
     }
 
+    /// <summary>Plays the tones, or silence, and returns the left channel and then the right.</summary>
+    private static unsafe float[] Play(IAudioProcessor host, int blocks = 40, bool silence = false)
+    {
+        using var input = new NativeBus(2, Block);
+        using var output = new NativeBus(2, Block);
+        var heard = new float[2 * blocks * Block];
+        for (var block = 0; block < blocks; block++)
+        {
+            if (!silence)
+                Fill(input, block);
+
+            host.Process(Data(new AudioBusData(1, input.Buffers, default, default), new AudioBusData(1, output.Buffers, default, default)));
+            output.Channel(0).CopyTo(heard.AsSpan(block * Block));
+            output.Channel(1).CopyTo(heard.AsSpan((blocks + block) * Block));
+        }
+
+        return heard;
+    }
+
+    private static void Restart(IAudioProcessor host)
+    {
+        host.SetActive(false);
+        host.SetActive(true);
+    }
+
     private static string State(EmptySpaceProcessor processor)
     {
         using var stream = new MemoryStream();
@@ -133,19 +158,70 @@ public class PluginTests
     }
 
     [Fact]
-    public void The_Tail_Is_Four_Seconds_At_The_Rate_And_Infinite_While_Frozen()
+    public void It_Takes_Samples_Of_32_Bits_Only()
     {
-        var processor = new EmptySpaceProcessor();
-        IAudioProcessor host = processor;
-        host.SetupProcessing(new AudioProcessSetupData(AudioProcessMode.Realtime, AudioSampleSize.Float32, Block, SampleRate));
+        IAudioProcessor host = Prepared();
 
-        Assert.Equal(4u * SampleRate, host.TailSamples);
         Assert.True(host.CanProcessSampleSize(AudioSampleSize.Float32));
         Assert.False(host.CanProcessSampleSize(AudioSampleSize.Float64));
+    }
 
-        processor.Renderer.Set(ParamId.Freeze, 1.0);
+    /// <summary>A host that exports a song renders that much after its end, and one that saves power stops a silent plugin after it.</summary>
+    [Fact]
+    public void A_Hall_Has_Rung_Out_When_The_Reported_Tail_Is_Over()
+    {
+        var processor = Prepared();
+        foreach (var info in ParameterTable.All)
+            processor.Model.TableParameters[info.Index].NormalizedValue = info.ToNormalized(info.Id == ParamId.Mix ? 1f : ReverbPresets.Find("Hall")!.ValueOf(info.Id));
 
+        IAudioProcessor host = processor;
+        var tail = host.TailSamples;
+        var loudest = Play(host).Max(MathF.Abs);
+        for (var left = (long)tail; left > 0; left -= 20 * Block)
+            Play(host, 20, silence: true);
+
+        var after = Play(host, 20, silence: true).Max(MathF.Abs);
+        Assert.True(after < loudest / 1000f, $"It is only {20.0 * Math.Log10(loudest / after):0} dB down after {(double)tail / SampleRate:0.0} s.");
+    }
+
+    [Fact]
+    public void The_Tail_Follows_The_Settings_And_Has_No_End_While_Freeze_Is_On()
+    {
+        var saved = new EmptySpaceProcessor();
+        saved.Model.TableParameters[(int)ParamId.Freeze].NormalizedValue = 1.0;
+        var state = Encoding.UTF8.GetBytes(State(saved));
+        var processor = Prepared();
+        IAudioProcessor host = processor;
+        Assert.InRange(Tail(ParamId.Size, 0.0), 1u * SampleRate, 3u * SampleRate);
+        var longest = Tail(ParamId.Size, 1.0);
+        Assert.InRange(longest, 20u * SampleRate, 60u * SampleRate);
+        Assert.InRange(Tail(ParamId.Bass, 1.0), 3 * longest, 5 * longest);
+        Assert.Equal(longest, Tail(ParamId.Bass, 0.5));
+        Assert.InRange(Tail(ParamId.PreDelay, 1.0) - longest, SampleRate * 0.18, SampleRate * 0.2);
+        Assert.InRange(Tail(ParamId.Mode, 1.0), 1u, longest / 2);
+
+        // A host asks when a project is loaded, before the first block.
+        host.SetState(new MemoryStream(state));
         Assert.Equal(uint.MaxValue, host.TailSamples);
+
+        // And FREEZE may go off in the middle of a block.
+        var point = new ParameterQueues((PluginIdentity.ToVst3Id(ParamId.Freeze), [(300, 0.0)]));
+        PlayWith(host, point);
+        Assert.InRange(host.TailSamples, 1u, 10u * SampleRate);
+
+        uint Tail(ParamId id, double value)
+        {
+            processor.Model.TableParameters[(int)id].NormalizedValue = value;
+
+            return host.TailSamples;
+        }
+    }
+
+    private static unsafe void PlayWith(IAudioProcessor host, ParameterQueues points)
+    {
+        using var input = new NativeBus(2, Block);
+        using var output = new NativeBus(2, Block);
+        host.Process(Data(new AudioBusData(1, input.Buffers, points.Changes, default), new AudioBusData(1, output.Buffers, default, default)));
     }
 
     [Fact]
@@ -208,6 +284,78 @@ public class PluginTests
         }
 
         Assert.Equal(0UL, output.SilenceFlags);
+    }
+
+    [Theory]
+    [InlineData(ReverbMode.Plate)]
+    [InlineData(ReverbMode.Freeverb)]
+    public void A_Loaded_Project_Sounds_The_Same_Every_Time(ReverbMode mode)
+    {
+        foreach (var preset in ReverbPresets.All)
+        {
+            var saved = new EmptySpaceProcessor();
+            foreach (var info in ParameterTable.All)
+                saved.Model.TableParameters[info.Index].NormalizedValue = info.ToNormalized(info.Id == ParamId.Mode ? (float)mode : preset.ValueOf(info.Id));
+
+            var state = Encoding.UTF8.GetBytes(State(saved));
+            IAudioProcessor host = Prepared();
+            host.SetState(new MemoryStream(state));
+            host.SetActive(true);
+            var first = Play(host);
+
+            // Before an export, some hosts prepare the plugin again, and others only stop and start it.
+            host.SetActive(false);
+            host.SetupProcessing(new AudioProcessSetupData(AudioProcessMode.Offline, AudioSampleSize.Float32, Block, SampleRate));
+            host.SetActive(true);
+            Assert.True(first.AsSpan().SequenceEqual(Play(host)), $"{preset.Name}: another sound after a second set-up.");
+
+            Restart(host);
+            Assert.True(first.AsSpan().SequenceEqual(Play(host)), $"{preset.Name}: another sound after a stop and a start.");
+
+            // Some hosts hand over the state first and prepare the plugin after it.
+            IAudioProcessor early = new EmptySpaceProcessor();
+            early.SetState(new MemoryStream(state));
+            early.SetupProcessing(new AudioProcessSetupData(AudioProcessMode.Realtime, AudioSampleSize.Float32, Block, SampleRate));
+            early.SetActive(true);
+            Assert.True(first.AsSpan().SequenceEqual(Play(early)), $"{preset.Name}: another sound when the state comes first.");
+        }
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(1.0)]
+    public void A_Stop_And_A_Start_Leave_Nothing_Of_The_Tail(double mode)
+    {
+        var processor = Prepared();
+        processor.Model.TableParameters[(int)ParamId.Mix].NormalizedValue = 1.0;
+        processor.Model.TableParameters[(int)ParamId.Size].NormalizedValue = 1.0;
+        processor.Model.TableParameters[(int)ParamId.Mode].NormalizedValue = mode;
+        IAudioProcessor host = processor;
+        host.SetActive(true);
+        Play(host);
+        Assert.Contains(Play(host, 1, silence: true), sample => MathF.Abs(sample) > 0.01f);
+
+        Restart(host);
+
+        Assert.DoesNotContain(Play(host, 100, silence: true), sample => sample != 0f);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(1.0)]
+    public void A_Project_Saved_With_Freeze_On_Holds_What_It_Is_Played(double mode)
+    {
+        var saved = new EmptySpaceProcessor();
+        saved.Model.TableParameters[(int)ParamId.Mode].NormalizedValue = mode;
+        saved.Model.TableParameters[(int)ParamId.Freeze].NormalizedValue = 1.0;
+        IAudioProcessor host = Prepared();
+        host.SetState(new MemoryStream(Encoding.UTF8.GetBytes(State(saved))));
+        host.SetActive(true);
+        Play(host, 6 * SampleRate / Block);
+
+        Play(host, 1000, silence: true);
+
+        Assert.Contains(Play(host, 1, silence: true), sample => MathF.Abs(sample) > 0.01f);
     }
 
     [Theory]
@@ -381,8 +529,10 @@ public class PluginTests
                 before = GC.GetAllocatedBytesForCurrentThread();
 
             processor.Model.TableParameters[(int)ParamId.Mode].NormalizedValue = (i & 8) != 0 ? 1.0 : 0.0;
+            processor.Model.TableParameters[(int)ParamId.Freeze].NormalizedValue = (i & 32) != 0 ? 1.0 : 0.0;
             processor.Model.Bypass.Value = (i & 16) != 0;
             host.Process(Data(inputs, outputs));
+            _ = host.TailSamples;
         }
 
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);

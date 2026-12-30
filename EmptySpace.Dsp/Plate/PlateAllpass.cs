@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using EmptySpace.Dsp.Shared;
 
 namespace EmptySpace.Dsp.Plate;
 
@@ -23,7 +24,7 @@ internal sealed class PlateAllpass
     public float Process(float input)
     {
         var delayed = delay.Tap(delay.Length);
-        var v = input + Gain * delayed;
+        var v = DspHelper.Undenormalize(input + Gain * delayed);
         delay.Push(v);
 
         return delayed - Gain * v;

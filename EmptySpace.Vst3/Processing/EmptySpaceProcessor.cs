@@ -19,15 +19,12 @@ namespace EmptySpace.Vst3.Processing;
 /// exception costs its block the reverb and no more: the dry input goes out, and the next block starts
 /// with an empty core.
 ///
-/// The tail is 4 s at the current rate, and infinite while Freeze holds it — answered live by
-/// re-implementing the one interface member NPlug fixes at construction. State is
+/// The tail follows the settings (<see cref="ReverbTail"/>), and has no end while FREEZE holds it. NPlug
+/// fixes it at construction, so the interface member is implemented once more. State is
 /// <see cref="PluginState"/>.
 /// </summary>
 internal sealed class EmptySpaceProcessor : AudioProcessor<EmptySpaceModel>, IAudioProcessor
 {
-    private const double TailSeconds = 4.0;
-    private const uint InfiniteTail = uint.MaxValue;
-
     public EmptySpaceProcessor()
         : base(AudioSampleSizeSupport.Float32)
     {
@@ -38,7 +35,22 @@ internal sealed class EmptySpaceProcessor : AudioProcessor<EmptySpaceModel>, IAu
 
     public override Guid ControllerClassId => PluginIdentity.ControllerClassId;
 
-    uint IAudioProcessor.TailSamples => Renderer.Frozen ? InfiniteTail : (uint)Math.Ceiling(TailSeconds * Renderer.SampleRate);
+    /// <summary>
+    /// Read from the model: a host asks as soon as a project is loaded, and the core gets its values with the first block.
+    /// The largest number is VST3's endless tail.
+    /// </summary>
+    uint IAudioProcessor.TailSamples
+    {
+        get
+        {
+            var parameters = Model.TableParameters;
+            Span<float> values = stackalloc float[ParameterTable.Count];
+            for (var i = 0; i < values.Length; i++)
+                values[i] = ParameterTable.All[i].FromNormalized((float)parameters[i].NormalizedValue);
+
+            return (uint)Math.Min(uint.MaxValue, Math.Ceiling(ReverbTail.Seconds(values) * Renderer.SampleRate));
+        }
+    }
 
     protected override bool Initialize(AudioHostApplication host)
     {
@@ -49,6 +61,13 @@ internal sealed class EmptySpaceProcessor : AudioProcessor<EmptySpaceModel>, IAu
     }
 
     protected override void OnSetupProcessing(in AudioProcessSetupData processSetupData) => Renderer.Prepare(processSetupData.SampleRate, processSetupData.MaxSamplesPerBlock);
+
+    /// <summary>The host starts the plugin. Some stop and start it only to get rid of what still sounds.</summary>
+    protected override void OnActivate(bool isActive)
+    {
+        if (isActive)
+            Renderer.Reset();
+    }
 
     protected override void SaveState(PortableBinaryWriter writer) => writer.Stream.Write(PluginState.Save(Model));
 

@@ -44,7 +44,7 @@ To remove the plugin: **Settings** → **Apps** → **EmptySpace** → **Uninsta
 - **Use the VST3 for new projects.** It is the current format, its automation is sample-accurate,
   and it gets along with other .NET plugins in the same host process.
 - **Projects made with EmptySpace 1.1 use the VST2** and keep doing so — hosts treat the two
-  formats as different plugins. Leave the VST2 installed for them; it sounds exactly as in 1.1.
+  formats as different plugins. Leave the VST2 installed for them; they sound the same as in 1.1.
 - Two VST2 plugins built on VST.NET (EmptySpace and Noumenon, for instance) lock up when a host
   loads them into one process. The VST3 doesn't have that problem.
 
@@ -114,9 +114,9 @@ ignores them.
 
 | Switch | VST2 parameter | Options | Default | What it does |
 |---|---|---|---|---|
-| **ENGINE** | `Mode` | Plate / Freeverb | Plate | Picks the reverb algorithm. Switching **crossfades over ~40 ms** — both engines keep a live tail, so an A/B never clicks or drops the reverb. |
+| **ENGINE** | `Mode` | Plate / Freeverb | Plate | Picks the reverb algorithm. Switching **crossfades** — both engines keep a live tail, so an A/B never clicks or drops the reverb. |
 | **LFO** | `ModShape` | Sine / Drift | Sine | Tank LFO shape. *Sine* is the classic cyclic dual-sine movement; *Drift* is a seeded random wander — slower, less periodic, no audible cycling. |
-| **FREEZE** | `Freeze` | Off / On | Off | Holds the tail indefinitely — an infinite sustain pad. Works on both engines and stays live under Freeverb. |
+| **FREEZE** | `Freeze` | Off / On | Off | Holds the tail indefinitely — an infinite sustain pad — and lets nothing new in. Works on both engines. A project doesn't store the held sound: saved with FREEZE on, it takes in the first two seconds of sound it is played and holds those. |
 
 ### PRESET
 
@@ -147,7 +147,7 @@ tank of delays and all-passes, with a bass shelf in the loop. Fast-building, den
 and lush. This is the engine the mod section and most presets are built around.
 
 **Freeverb** — the classic **Schroeder–Moorer** design (parallel comb filters into series all-passes).
-Sparser, more obviously "digital", and cheap. Kept as a switchable voice because it does a
+Sparser and more obviously "digital". Kept as a switchable voice because it does a
 distinctly different, more vintage thing.
 
 Both engines expose the same thirteen sound parameters, so switching is a pure timbre change — no
@@ -160,7 +160,7 @@ re-dialling.
 - **The DSP is a standalone, host-free library** (`EmptySpace.Dsp`) with no VST or UI references, so
   the algorithms are unit-testable and render identically inside or outside a DAW. It also holds the
   **parameter table** and the **audio core** both plugin formats run, so the VST3 and the VST2 cannot
-  drift apart: the VST2's render is bit-identical to 1.1's.
+  drift apart.
 - **The audio path never allocates.** Every buffer, LFO and filter is sized off the audio thread. The
   test suites assert that processing allocates **exactly 0 bytes** — in both engines, the core and the
   VST3 processor — and that output is **block-size-invariant**, so there are no GC dropouts and no
@@ -168,10 +168,12 @@ re-dialling.
 - **Sample-accurate VST3 automation.** The VST3 cuts each audio block at the host's parameter points;
   because the output is block-size-invariant, a cut without a change costs nothing in sound.
 - **Denormals are flushed** in every feedback path, so silence doesn't spike the CPU.
-- **Parameter changes glide** where a jump would be audible: output gains, mod depth, LFO shape blend
-  and diffusion ramp over ~20 ms; the engine crossfade over ~40 ms; bypass over ~20 ms. Decay,
-  damping, mod rate and the EQ cutoffs apply immediately, since they reshape the tail without a
-  discontinuity.
+- **Parameter changes glide**, sample by sample, so a jump doesn't click, and end exactly on the new
+  value. The time constant is 20 ms (40 ms for the engine switch). PREDELAY sweeps like a tape delay
+  while it moves, and only the LFO's RATE applies at once. A loaded project starts on its values,
+  without a glide.
+- **Both plugins report their tail** — how long the reverb rings at the current settings — so a host
+  can render a song to the very end.
 - **Both engines run at once** and are crossfaded by the Mode control. That costs roughly 2× the
   reverb CPU, bought deliberately: it's what makes engine switching click-free with both tails alive.
 - The editor is **owner-drawn WinForms** — a monochrome dark instrument panel, no hue anywhere,

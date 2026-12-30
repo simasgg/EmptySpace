@@ -40,8 +40,6 @@ internal sealed class BlockRenderer
 
     public double SampleRate { get; private set; } = DefaultSampleRate;
 
-    public bool Frozen => core.Frozen;
-
     public int PendingEventCount => eventCount;
 
     /// <summary>VST3's setupProcessing: processing is stopped, so this may allocate.</summary>
@@ -109,7 +107,7 @@ internal sealed class BlockRenderer
             outputRight.AsSpan(0, count).CopyTo(outRight);
     }
 
-    /// <summary>After an exception in a block: an empty core, and none of the block's points left for the next one.</summary>
+    /// <summary>After a stop, or an exception in a block: an empty core, and no points left for the next block.</summary>
     public void Reset()
     {
         eventCount = 0;

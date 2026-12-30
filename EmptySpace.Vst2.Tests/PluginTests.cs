@@ -145,16 +145,20 @@ public class PluginTests
     [InlineData(96000f)]
     public void What_The_Host_Sets_Is_What_Is_Heard(float sampleRate)
     {
-        var untouched = Render(new TestHost(sampleRate));
-        Assert.Equal(Render(Core(sampleRate)), untouched);
+        var plain = new TestHost(sampleRate);
+        Assert.Equal(Render(Core(sampleRate)), Render(plain));
+        var untouched = Render(plain);
 
         foreach (var info in ParameterTable.All)
         {
+            var host = new TestHost(sampleRate);
+            var core = Core(sampleRate);
+            Render(host);
+            Render(core);
+
             // Away from the default: a switch to its other side, a knob across the middle.
             var value = info.Kind != ParamKind.Continuous ? 1f : info.ToNormalized(info.Default) < 0.6f ? 0.8f : 0.2f;
-            var host = new TestHost(sampleRate);
             host.Commands.SetParameter(info.Index, value);
-            var core = Core(sampleRate);
             core.Set(info.Id, info.FromNormalized(value));
 
             var heard = Render(host);
@@ -173,6 +177,75 @@ public class PluginTests
 
         Assert.Equal(expected, Render(new TestHost(), inPlace));
         Assert.Equal(expected, Render(new TestHost(), inPlace, 1, 61, 512, 7, 2000));   // the last is more than was announced
+    }
+
+    [Theory]
+    [InlineData(ReverbMode.Plate)]
+    [InlineData(ReverbMode.Freeverb)]
+    public void A_Loaded_Project_Sounds_The_Same_Every_Time(ReverbMode mode)
+    {
+        foreach (var preset in ReverbPresets.All)
+        {
+            var host = new TestHost();
+            foreach (var info in ParameterTable.All)
+                host.Commands.SetParameter(info.Index, info.ToNormalized(info.Id == ParamId.Mode ? (float)mode : preset.ValueOf(info.Id)));
+
+            var first = Render(host);
+
+            // Before an export, some hosts prepare the plugin again, and others only stop and start it.
+            host.Commands.SetSampleRate(48000f);
+            Assert.True(first.AsSpan().SequenceEqual(Render(host)), $"{preset.Name}: another sound after a second set-up.");
+
+            Restart(host);
+            Assert.True(first.AsSpan().SequenceEqual(Render(host)), $"{preset.Name}: another sound after a stop and a start.");
+        }
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(1f)]
+    public void A_Stop_And_A_Start_Leave_Nothing_Of_The_Tail(float mode)
+    {
+        var host = new TestHost();
+        host.Commands.SetParameter((int)ParamId.Mix, 1f);
+        host.Commands.SetParameter((int)ParamId.Size, 1f);
+        host.Commands.SetParameter((int)ParamId.Mode, mode);
+        Render(host);
+        Assert.Contains(Silence().Left, sample => MathF.Abs(sample) > 0.01f);
+
+        Restart(host);
+
+        for (var block = 0; block < 100; block++)
+        {
+            var (left, right) = Silence();
+            Assert.DoesNotContain(left.Concat(right), sample => sample != 0f);
+        }
+
+        (float[] Left, float[] Right) Silence() => host.Play(new float[TestHost.Block], new float[TestHost.Block]);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(1f)]
+    public void A_Project_Saved_With_Freeze_On_Holds_What_It_Is_Played(float mode)
+    {
+        var host = new TestHost();
+        host.Commands.SetParameter((int)ParamId.Mode, mode);
+        host.Commands.SetParameter((int)ParamId.Freeze, 1f);
+        for (var i = 0; i < 6; i++)
+            Render(host);
+
+        var silence = new float[TestHost.Block];
+        for (var block = 0; block < 1000; block++)
+            host.Play(silence, silence);
+
+        Assert.Contains(host.Play(silence, silence).Left, sample => MathF.Abs(sample) > 0.01f);
+    }
+
+    private static void Restart(TestHost host)
+    {
+        host.Commands.MainsChanged(false);
+        host.Commands.MainsChanged(true);
     }
 
     [Fact]
@@ -263,8 +336,48 @@ public class PluginTests
         }
     }
 
+    /// <summary>A host that exports a song renders that much after its end, and one that saves power stops a silent plugin after it.</summary>
     [Theory]
     [InlineData(44100f)]
     [InlineData(96000f)]
-    public void The_Tail_Is_Four_Seconds_At_The_Rate(float sampleRate) => Assert.Equal((int)(4 * sampleRate), new TestHost(sampleRate).Commands.GetTailSize());
+    public void A_Hall_Has_Rung_Out_When_The_Reported_Tail_Is_Over(float sampleRate)
+    {
+        var host = new TestHost(sampleRate);
+        foreach (var info in ParameterTable.All)
+            host.Commands.SetParameter(info.Index, info.ToNormalized(info.Id == ParamId.Mix ? 1f : ReverbPresets.Find("Hall")!.ValueOf(info.Id)));
+
+        var loudest = Render(host).Max(MathF.Abs);
+        var silence = new float[TestHost.Block];
+        for (var left = host.Commands.GetTailSize(); left > 0; left -= TestHost.Block)
+            host.Play(silence, silence);
+
+        var after = Enumerable.Range(0, 20).Max(_ => host.Play(silence, silence).Left.Max(MathF.Abs));
+        Assert.True(after < loudest / 1000f, $"It is only {20.0 * Math.Log10(loudest / after):0} dB down after {host.Commands.GetTailSize() / sampleRate:0.0} s.");
+    }
+
+    [Fact]
+    public void The_Tail_Follows_The_Settings_And_Has_No_End_While_Freeze_Is_On()
+    {
+        var host = new TestHost();
+        var shortest = Tail(ParamId.Size, 0f);
+        var longest = Tail(ParamId.Size, 1f);
+        Assert.InRange(shortest, 48000, 3 * 48000);
+        Assert.InRange(longest, 20 * 48000, 60 * 48000);
+
+        // What JUCE's hosts take for endless.
+        Assert.Equal(int.MaxValue, Tail(ParamId.Freeze, 1f));
+        Assert.Equal(longest, Tail(ParamId.Freeze, 0f));
+
+        Assert.InRange(Tail(ParamId.Bass, 1f), 3 * longest, 5 * longest);
+        Assert.Equal(longest, Tail(ParamId.Bass, 0.5f));
+        Assert.InRange(Tail(ParamId.PreDelay, 1f) - longest, 48000 * 0.18, 48000 * 0.2);
+        Assert.InRange(Tail(ParamId.Mode, 1f), 1, longest / 2);
+
+        int Tail(ParamId id, float value)
+        {
+            host.Commands.SetParameter((int)id, value);
+
+            return host.Commands.GetTailSize();
+        }
+    }
 }

@@ -51,6 +51,11 @@ public sealed class PlateReverbEngine : IReverbEngine
     private const float MaxPreDelayMs = 250f;
     private const float SmoothTimeSeconds = 0.02f;
 
+    // Once round the tank is 21589 samples (@ RefRate), and the decay is applied four times on the way. The all-passes hold
+    // some low tones for longer than that, by up to 1.43 times in 1500 random settings.
+    private const double DecayStageSeconds = 21589 / RefRate / 4;
+    private const double TailMargin = 1.5;
+
     // Distinct L/R xorshift32 seeds decorrelate the DRIFT wander per channel — the drift twin of the
     // sine pair's 6.2800/6.2847 detune. Reseeded in Reset so renders are deterministic.
     private const uint DriftSeedL = 0x9E3779B9u;
@@ -75,13 +80,10 @@ public sealed class PlateReverbEngine : IReverbEngine
     private bool prepared;
     private double excPhase;
     private double excInc;
-    private float excDepth;
-    private float excDepthTarget;
 
     private double driftPhase;
     private uint driftRandL = DriftSeedL, driftRandR = DriftSeedR;
     private float driftPrevL, driftTargetL, driftPrevR, driftTargetR;
-    private float driftBlend, driftBlendTarget;
 
     private float size = 0.5f, damping = 0.5f, bass = 0.5f, width = 1f, mix = 0.3f, preDelayMs;
     private float modDepth = 0.2f, modRate = 0.5f;
@@ -90,11 +92,13 @@ public sealed class PlateReverbEngine : IReverbEngine
     private float diffusion = DspHelper.LegacyDiffusion;
     private bool freeze;
 
-    private float decay, inputGain;
-
-    private float wet1, wet2, dryGain, wetGain;
-    private float wet1Target, wet2Target, dryGainTarget, wetGainTarget;
-    private float diffScale = 1f, diffScaleTarget = 1f;
+    // What the controls set never jumps. A step in the loop gain or in a filter would be a step in the sound that goes
+    // round the tank, and a frozen tank would repeat it for good. Only the LFO's speed changes at once: its phase goes on.
+    private Glide decay, lowDecay, inputGain, bandwidthOpen, tankOpen, highCutCoeff, lowCutCoeff;
+    private Glide dryGain, wetGain, wet1, wet2, diffScale, excDepth, driftBlend, moving;
+    private float bassGain;
+    private float restL, restR;
+    private bool gliding;
     private float smoothCoeff = 0.001f;
 
     public PlateReverbEngine()
@@ -235,6 +239,9 @@ public sealed class PlateReverbEngine : IReverbEngine
         }
     }
 
+    /// <summary>How long the plate rings at these settings, see <see cref="ReverbTail"/>.</summary>
+    internal static double DecaySeconds(float size, float bass) => TailMargin * ReverbTail.DecaySeconds(DecayStageSeconds, DecayMin + size * DecayRange, bass);
+
     public void Prepare(double sampleRate, int maxBlockSize)
     {
         this.sampleRate = sampleRate <= 0 ? 44100.0 : sampleRate;
@@ -301,6 +308,8 @@ public sealed class PlateReverbEngine : IReverbEngine
         eqHpL.Clear();
         eqHpR.Clear();
         excPhase = 0.0;
+        restL = 0f;
+        restR = 0f;
 
         driftPhase = 0.0;
         driftRandL = DriftSeedL;
@@ -310,13 +319,30 @@ public sealed class PlateReverbEngine : IReverbEngine
         driftPrevR = NextDriftTarget(ref driftRandR);
         driftTargetR = NextDriftTarget(ref driftRandR);
 
-        wet1 = wet1Target;
-        wet2 = wet2Target;
-        dryGain = dryGainTarget;
-        wetGain = wetGainTarget;
-        excDepth = excDepthTarget;
-        diffScale = diffScaleTarget;
-        driftBlend = driftBlendTarget;
+        Land();
+    }
+
+    /// <summary>Puts every glide on its target and leaves the tail alone.</summary>
+    internal void Land()
+    {
+        preDelay.Land();
+        decay.Land();
+        lowDecay.Land();
+        inputGain.Land();
+        bandwidthOpen.Land();
+        tankOpen.Land();
+        highCutCoeff.Land();
+        lowCutCoeff.Land();
+        dryGain.Land();
+        wetGain.Land();
+        wet1.Land();
+        wet2.Land();
+        diffScale.Land();
+        excDepth.Land();
+        driftBlend.Land();
+        moving.Land();
+        gliding = false;
+        ApplyGlides();
     }
 
     public void Process(float[] left, float[] right, int count) => Process(left, right, 0, count);
@@ -329,24 +355,13 @@ public sealed class PlateReverbEngine : IReverbEngine
         var end = offset + count;
         for (var i = offset; i < end; i++)
         {
-            dryGain += (dryGainTarget - dryGain) * smoothCoeff;
-            wetGain += (wetGainTarget - wetGain) * smoothCoeff;
-            wet1 += (wet1Target - wet1) * smoothCoeff;
-            wet2 += (wet2Target - wet2) * smoothCoeff;
-            excDepth += (excDepthTarget - excDepth) * smoothCoeff;
-            driftBlend += (driftBlendTarget - driftBlend) * smoothCoeff;
-            diffScale += (diffScaleTarget - diffScale) * smoothCoeff;
-
-            for (var d = 0; d < inputDiffusers.Length; d++)
-            {
-                var g = InputDiffusionGain[d] * diffScale;
-                inputDiffusers[d].Gain = g > MaxInputDiffusionGain ? MaxInputDiffusionGain : g;
-            }
+            if (gliding)
+                StepGlides();
 
             var inL = left[i];
             var inR = right[i];
 
-            var pre = bandwidth.Process(preDelay.Process((inL + inR) * inputGain));
+            var pre = bandwidth.Process(preDelay.Process((inL + inR) * inputGain.Value));
             var split = inputDiffusers[3].Process(inputDiffusers[2].Process(inputDiffusers[1].Process(inputDiffusers[0].Process(pre))));
 
             var sineL = 1f + (float)Math.Cos(excPhase * 6.2800);
@@ -367,17 +382,27 @@ public sealed class PlateReverbEngine : IReverbEngine
 
             var driftL = driftPrevL + (driftTargetL - driftPrevL) * driftT;
             var driftR = driftPrevR + (driftTargetR - driftPrevR) * driftT;
-            var excL = excDepth * (sineL + driftBlend * (driftL - sineL));
-            var excR = excDepth * (sineR + driftBlend * (driftR - sineR));
+            var excL = excDepth.Value * (sineL + driftBlend.Value * (driftL - sineL));
+            var excR = excDepth.Value * (sineR + driftBlend.Value * (driftR - sineR));
+            if (moving.Value == 1f)
+            {
+                restL = MathF.Round(excL);
+                restR = MathF.Round(excR);
+            }
+            else
+            {
+                excL = restL + moving.Value * (excL - restL);
+                excR = restR + moving.Value * (excR - restR);
+            }
 
-            var aL = apf1L.Process(split + decay * delay2R.Tap(delay2R.Length), excL);
+            var aL = apf1L.Process(split + decay.Value * delay2R.Tap(delay2R.Length), excL);
             var lpL = bassL.Process(dampL.Process(delay1L.Process(aL)));
-            var a2L = apf2L.Process(decay * lpL);
+            var a2L = apf2L.Process(decay.Value * lpL);
             delay2L.Process(a2L);
 
-            var aR = apf1R.Process(split + decay * delay2L.Tap(delay2L.Length), excR);
+            var aR = apf1R.Process(split + decay.Value * delay2L.Tap(delay2L.Length), excR);
             var lpR = bassR.Process(dampR.Process(delay1R.Process(aR)));
-            var a2R = apf2R.Process(decay * lpR);
+            var a2R = apf2R.Process(decay.Value * lpR);
             delay2R.Process(a2R);
 
             var lo = delay1R.Tap(tap[0]) + delay1R.Tap(tap[1]) - apf2R.Tap(tap[2]) + delay2R.Tap(tap[3]) - delay1L.Tap(tap[4]) - apf2L.Tap(tap[5]) - delay2L.Tap(tap[6]);
@@ -386,46 +411,87 @@ public sealed class PlateReverbEngine : IReverbEngine
             var wetLraw = lo * WetTrim;
             var wetRraw = ro * WetTrim;
 
-            var wetL = eqHpL.Process(eqLpL.Process(wetLraw * wet1 + wetRraw * wet2));
-            var wetR = eqHpR.Process(eqLpR.Process(wetRraw * wet1 + wetLraw * wet2));
-            left[i] = wetL * wetGain + inL * dryGain;
-            right[i] = wetR * wetGain + inR * dryGain;
+            var wetL = eqHpL.Process(eqLpL.Process(wetLraw * wet1.Value + wetRraw * wet2.Value));
+            var wetR = eqHpR.Process(eqLpR.Process(wetRraw * wet1.Value + wetLraw * wet2.Value));
+            left[i] = wetL * wetGain.Value + inL * dryGain.Value;
+            right[i] = wetR * wetGain.Value + inR * dryGain.Value;
+        }
+    }
+
+    private void StepGlides()
+    {
+        gliding = decay.Step(smoothCoeff)
+            | lowDecay.Step(smoothCoeff)
+            | inputGain.Step(smoothCoeff)
+            | bandwidthOpen.Step(smoothCoeff)
+            | tankOpen.Step(smoothCoeff)
+            | highCutCoeff.Step(smoothCoeff)
+            | lowCutCoeff.Step(smoothCoeff)
+            | dryGain.Step(smoothCoeff)
+            | wetGain.Step(smoothCoeff)
+            | wet1.Step(smoothCoeff)
+            | wet2.Step(smoothCoeff)
+            | diffScale.Step(smoothCoeff)
+            | excDepth.Step(smoothCoeff)
+            | driftBlend.Step(smoothCoeff)
+            | moving.Step(smoothCoeff);
+
+        ApplyGlides();
+    }
+
+    private void ApplyGlides()
+    {
+        bandwidth.Coeff = bandwidthOpen.Value;
+        dampL.Coeff = tankOpen.Value;
+        dampR.Coeff = tankOpen.Value;
+
+        // What glides is the gain of the lows on their way through one half of the tank, and the shelf follows from it. A
+        // shelf that glides by itself would still be high while the decay already is, and a fast automation would make the
+        // tail grow.
+        var shelf = decay.AtTarget && lowDecay.AtTarget ? bassGain : lowDecay.Value / (decay.Value * decay.Value);
+        bassL.Gain = shelf;
+        bassR.Gain = shelf;
+
+        eqLpL.Coeff = highCutCoeff.Value;
+        eqLpR.Coeff = highCutCoeff.Value;
+        eqHpL.Coeff = lowCutCoeff.Value;
+        eqHpR.Coeff = lowCutCoeff.Value;
+
+        for (var d = 0; d < inputDiffusers.Length; d++)
+        {
+            var g = InputDiffusionGain[d] * diffScale.Value;
+            inputDiffusers[d].Gain = g > MaxInputDiffusionGain ? MaxInputDiffusionGain : g;
         }
     }
 
     private void UpdateDerived()
     {
-        decay = freeze ? 1f : DecayMin + size * DecayRange;
-        inputGain = freeze ? 0f : InputScale;
+        decay.Target = freeze ? 1f : DecayMin + size * DecayRange;
+        bassGain = freeze ? 1f : MathF.Pow(decay.Target, BassStrength * (1f / DspHelper.BassMultiplier(bass) - 1f));
+        lowDecay.Target = decay.Target * decay.Target * bassGain;
+        inputGain.Target = freeze ? 0f : InputScale;
+        bandwidthOpen.Target = 1f - damping * BandwidthDampAmount;
+        tankOpen.Target = freeze ? 1f : 1f - damping * TankDampAmount;
+        highCutCoeff.Target = highCut >= 1f ? 1f : 1f - MathF.Exp(-2f * MathF.PI * DspHelper.HighCutHz(highCut) / (float)sampleRate);
+        lowCutCoeff.Target = lowCut <= 0f ? 0f : 1f - MathF.Exp(-2f * MathF.PI * DspHelper.LowCutHz(lowCut) / (float)sampleRate);
 
-        var tankOpen = freeze ? 1f : 1f - damping * TankDampAmount;
-        dampL.Coeff = tankOpen;
-        dampR.Coeff = tankOpen;
-        bandwidth.Coeff = 1f - damping * BandwidthDampAmount;
+        excDepth.Target = DspHelper.ModDepthMs(modDepth) * (float)sampleRate / 1000f;
+        driftBlend.Target = modDrift ? 1f : 0f;
 
-        var bassGain = freeze ? 1f : MathF.Pow(decay, BassStrength * (1f / DspHelper.BassMultiplier(bass) - 1f));
-        bassL.Gain = bassGain;
-        bassR.Gain = bassGain;
+        // Reading between two samples is a low-pass, and what is frozen would go through it for good. So the LFO stops, and
+        // each moving tap comes to rest on the nearest whole sample. A longer way would bend the note that is held.
+        moving.Target = freeze ? 0f : 1f;
+        excInc = freeze ? 0.0 : DspHelper.ModRateHz(modRate) / sampleRate;
 
-        var highCutCoeff = highCut >= 1f ? 1f : 1f - MathF.Exp(-2f * MathF.PI * DspHelper.HighCutHz(highCut) / (float)sampleRate);
-        eqLpL.Coeff = highCutCoeff;
-        eqLpR.Coeff = highCutCoeff;
+        diffScale.Target = DspHelper.DiffusionScale(diffusion);
 
-        var lowCutCoeff = lowCut <= 0f ? 0f : 1f - MathF.Exp(-2f * MathF.PI * DspHelper.LowCutHz(lowCut) / (float)sampleRate);
-        eqHpL.Coeff = lowCutCoeff;
-        eqHpR.Coeff = lowCutCoeff;
-
-        excDepthTarget = DspHelper.ModDepthMs(modDepth) * (float)sampleRate / 1000f;
-        excInc = DspHelper.ModRateHz(modRate) / sampleRate;
-        driftBlendTarget = modDrift ? 1f : 0f;
-        diffScaleTarget = DspHelper.DiffusionScale(diffusion);
-
-        wet1Target = width * 0.5f + 0.5f;
-        wet2Target = (1f - width) * 0.5f;
+        wet1.Target = width * 0.5f + 0.5f;
+        wet2.Target = (1f - width) * 0.5f;
 
         var angle = mix * (MathF.PI * 0.5f);
-        dryGainTarget = MathF.Cos(angle);
-        wetGainTarget = MathF.Sin(angle);
+        dryGain.Target = MathF.Cos(angle);
+        wetGain.Target = MathF.Sin(angle);
+        gliding = true;
 
         preDelay.SetDelaySamples((float)(preDelayMs * sampleRate / 1000.0));
     }

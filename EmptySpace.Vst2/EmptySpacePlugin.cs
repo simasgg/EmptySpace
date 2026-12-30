@@ -32,6 +32,13 @@ internal sealed class EmptySpacePlugin : VstPluginWithServices
         GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
     }
 
+    /// <summary>The host starts the plugin. Some stop and start it only to get rid of what still sounds.</summary>
+    public override void Resume()
+    {
+        GetInstance<AudioProcessor>()?.Reset();
+        base.Resume();
+    }
+
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton<PluginParameters>();

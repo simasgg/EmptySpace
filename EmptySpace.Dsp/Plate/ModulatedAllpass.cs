@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using EmptySpace.Dsp.Shared;
 
 namespace EmptySpace.Dsp.Plate;
 
@@ -30,7 +31,7 @@ internal sealed class ModulatedAllpass
             read = 1f;
 
         var delayed = delay.TapInterpolated(read);
-        var v = input + Gain * delayed;
+        var v = DspHelper.Undenormalize(input + Gain * delayed);
         delay.Push(v);
 
         return delayed - Gain * v;

@@ -7,10 +7,11 @@ internal static class DspHelper
     /// <summary>
     /// Flushes denormal / vanishingly small values to zero. Reverb feedback loops decay through
     /// the denormal range when the input goes silent, and denormal arithmetic can spike CPU by
-    /// 10-100x. Anything below ~1e-18 is far under -300 dB, so flushing it is inaudible.
+    /// 10-100x. Anything below ~1e-18 is far under -300 dB, so flushing it is inaudible. It compares the
+    /// magnitude because a branch on the sign of a sound is one the processor cannot predict.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static float Undenormalize(float value) => value is < 1e-18f and > -1e-18f ? 0f : value;
+    public static float Undenormalize(float value) => MathF.Abs(value) < 1e-18f ? 0f : value;
 
     /// <summary>
     /// Maps the normalized Bass control (0..1) to a low-frequency decay multiplier, log-symmetric

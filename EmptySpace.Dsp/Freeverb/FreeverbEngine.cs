@@ -8,10 +8,9 @@ namespace EmptySpace.Dsp.Freeverb;
 /// pre-delayed input. Host-agnostic and allocation-free in <see cref="Process(float[],float[],int,int)"/>
 /// - every buffer is allocated in <see cref="Prepare"/>.
 ///
-/// The output mix gains (dry, wet, and the width cross-mix) are click-prone, so they glide to
-/// their targets over ~20 ms per sample. Feedback and damping are applied immediately: changing
-/// them alters the tail going forward without a discontinuity in the current output, so they need
-/// no smoothing.
+/// Everything the controls set glides to its target, sample by sample, with a time constant of 20 ms:
+/// the gains at the output, and the feedback, the damping and the cuts as well. A step in one of those
+/// would be a step in the sound that comes back.
 /// </summary>
 public sealed class FreeverbEngine : IReverbEngine
 {
@@ -31,6 +30,7 @@ public sealed class FreeverbEngine : IReverbEngine
     private const float BassCrossoverHz = 500f;   // low/mid split for the Bass control
     private const float MaxPreDelayMs = 250f;
     private const float SmoothTimeSeconds = 0.02f;   // parameter glide time constant (~20 ms)
+    private const double TailMargin = 1.1;
 
     private readonly CombFilter[] combL = new CombFilter[NumCombs];
     private readonly CombFilter[] combR = new CombFilter[NumCombs];
@@ -55,11 +55,10 @@ public sealed class FreeverbEngine : IReverbEngine
     private float diffusion = DspHelper.LegacyDiffusion;
     private bool freeze;
 
-    private float feedback, damp1, damp2, inputGain;
-
-    private float wet1, wet2, dryGain, wetGain;
-    private float wet1Target, wet2Target, dryGainTarget, wetGainTarget;
-    private float diffScale = 1f, diffScaleTarget = 1f;
+    private Glide feedback, lowFeedback, damp1, inputGain, highCutCoeff, lowCutCoeff;
+    private Glide dryGain, wetGain, wet1, wet2, diffScale;
+    private float bassGain;
+    private bool gliding;
     private float smoothCoeff = 0.001f;
 
     public FreeverbEngine()
@@ -185,6 +184,9 @@ public sealed class FreeverbEngine : IReverbEngine
         }
     }
 
+    /// <summary>How long Freeverb rings at these settings, see <see cref="ReverbTail"/>: as long as its longest comb.</summary>
+    internal static double DecaySeconds(float size, float bass) => TailMargin * ReverbTail.DecaySeconds((CombTuning[^1] + StereoSpread) / 44100.0, size * ScaleRoom + OffsetRoom, bass);
+
     public void Prepare(double sampleRate, int maxBlockSize)
     {
         this.sampleRate = sampleRate <= 0 ? 44100.0 : sampleRate;
@@ -233,11 +235,26 @@ public sealed class FreeverbEngine : IReverbEngine
         eqHpL.Clear();
         eqHpR.Clear();
 
-        wet1 = wet1Target;
-        wet2 = wet2Target;
-        dryGain = dryGainTarget;
-        wetGain = wetGainTarget;
-        diffScale = diffScaleTarget;
+        Land();
+    }
+
+    /// <summary>Puts every glide on its target and leaves the tail alone.</summary>
+    internal void Land()
+    {
+        preDelay.Land();
+        feedback.Land();
+        lowFeedback.Land();
+        damp1.Land();
+        inputGain.Land();
+        highCutCoeff.Land();
+        lowCutCoeff.Land();
+        dryGain.Land();
+        wetGain.Land();
+        wet1.Land();
+        wet2.Land();
+        diffScale.Land();
+        gliding = false;
+        ApplyGlides();
     }
 
     public void Process(float[] left, float[] right, int count) => Process(left, right, 0, count);
@@ -249,20 +266,13 @@ public sealed class FreeverbEngine : IReverbEngine
         var end = offset + count;
         for (var i = offset; i < end; i++)
         {
-            dryGain += (dryGainTarget - dryGain) * smoothCoeff;
-            wetGain += (wetGainTarget - wetGain) * smoothCoeff;
-            wet1 += (wet1Target - wet1) * smoothCoeff;
-            wet2 += (wet2Target - wet2) * smoothCoeff;
-            diffScale += (diffScaleTarget - diffScale) * smoothCoeff;
-
-            var apFb = AllpassFeedback * diffScale;
-            if (apFb > MaxAllpassFeedback)
-                apFb = MaxAllpassFeedback;
+            if (gliding)
+                StepGlides();
 
             var inL = left[i];
             var inR = right[i];
 
-            var mono = (inL + inR) * inputGain;
+            var mono = (inL + inR) * FixedGain * inputGain.Value;
             var tankIn = preDelay.Process(mono);
 
             float outL = 0f, outR = 0f;
@@ -274,56 +284,87 @@ public sealed class FreeverbEngine : IReverbEngine
 
             for (var a = 0; a < NumAllPasses; a++)
             {
-                apL[a].Feedback = apFb;
-                apR[a].Feedback = apFb;
                 outL = apL[a].Process(outL);
                 outR = apR[a].Process(outR);
             }
 
-            var wetL = eqHpL.Process(eqLpL.Process(outL * wet1 + outR * wet2));
-            var wetR = eqHpR.Process(eqLpR.Process(outR * wet1 + outL * wet2));
-            left[i] = wetL * wetGain + inL * dryGain;
-            right[i] = wetR * wetGain + inR * dryGain;
+            var wetL = eqHpL.Process(eqLpL.Process(outL * wet1.Value + outR * wet2.Value));
+            var wetR = eqHpR.Process(eqLpR.Process(outR * wet1.Value + outL * wet2.Value));
+            left[i] = wetL * wetGain.Value + inL * dryGain.Value;
+            right[i] = wetR * wetGain.Value + inR * dryGain.Value;
+        }
+    }
+
+    private void StepGlides()
+    {
+        gliding = feedback.Step(smoothCoeff)
+            | lowFeedback.Step(smoothCoeff)
+            | damp1.Step(smoothCoeff)
+            | inputGain.Step(smoothCoeff)
+            | highCutCoeff.Step(smoothCoeff)
+            | lowCutCoeff.Step(smoothCoeff)
+            | dryGain.Step(smoothCoeff)
+            | wetGain.Step(smoothCoeff)
+            | wet1.Step(smoothCoeff)
+            | wet2.Step(smoothCoeff)
+            | diffScale.Step(smoothCoeff);
+
+        ApplyGlides();
+    }
+
+    private void ApplyGlides()
+    {
+        var damp2 = 1f - damp1.Value;
+
+        // What glides is the feedback of the lows, and the shelf follows from it, so that they never come back louder.
+        var shelf = feedback.AtTarget && lowFeedback.AtTarget ? bassGain : lowFeedback.Value / feedback.Value;
+        for (var c = 0; c < NumCombs; c++)
+        {
+            combL[c].Feedback = feedback.Value;
+            combL[c].Damp1 = damp1.Value;
+            combL[c].Damp2 = damp2;
+            combL[c].BassGain = shelf;
+            combR[c].Feedback = feedback.Value;
+            combR[c].Damp1 = damp1.Value;
+            combR[c].Damp2 = damp2;
+            combR[c].BassGain = shelf;
+        }
+
+        eqLpL.Coeff = highCutCoeff.Value;
+        eqLpR.Coeff = highCutCoeff.Value;
+        eqHpL.Coeff = lowCutCoeff.Value;
+        eqHpR.Coeff = lowCutCoeff.Value;
+
+        var apFb = AllpassFeedback * diffScale.Value;
+        if (apFb > MaxAllpassFeedback)
+            apFb = MaxAllpassFeedback;
+
+        for (var a = 0; a < NumAllPasses; a++)
+        {
+            apL[a].Feedback = apFb;
+            apR[a].Feedback = apFb;
         }
     }
 
     private void UpdateDerived()
     {
-        feedback = freeze ? 1f : size * ScaleRoom + OffsetRoom;
-        damp1 = freeze ? 0f : damping * ScaleDamp;
-        damp2 = 1f - damp1;
-        inputGain = freeze ? 0f : FixedGain;
+        feedback.Target = freeze ? 1f : size * ScaleRoom + OffsetRoom;
+        bassGain = freeze ? 1f : MathF.Pow(feedback.Target, 1f / DspHelper.BassMultiplier(bass) - 1f);
+        lowFeedback.Target = feedback.Target * bassGain;
+        damp1.Target = freeze ? 0f : damping * ScaleDamp;
+        inputGain.Target = freeze ? 0f : 1f;
+        highCutCoeff.Target = highCut >= 1f ? 1f : 1f - MathF.Exp(-2f * MathF.PI * DspHelper.HighCutHz(highCut) / (float)sampleRate);
+        lowCutCoeff.Target = lowCut <= 0f ? 0f : 1f - MathF.Exp(-2f * MathF.PI * DspHelper.LowCutHz(lowCut) / (float)sampleRate);
 
-        var bassGain = freeze ? 1f : MathF.Pow(feedback, 1f / DspHelper.BassMultiplier(bass) - 1f);
+        diffScale.Target = DspHelper.DiffusionScale(diffusion);
 
-        for (var c = 0; c < NumCombs; c++)
-        {
-            combL[c].Feedback = feedback;
-            combL[c].Damp1 = damp1;
-            combL[c].Damp2 = damp2;
-            combL[c].BassGain = bassGain;
-            combR[c].Feedback = feedback;
-            combR[c].Damp1 = damp1;
-            combR[c].Damp2 = damp2;
-            combR[c].BassGain = bassGain;
-        }
-
-        var highCutCoeff = highCut >= 1f ? 1f : 1f - MathF.Exp(-2f * MathF.PI * DspHelper.HighCutHz(highCut) / (float)sampleRate);
-        eqLpL.Coeff = highCutCoeff;
-        eqLpR.Coeff = highCutCoeff;
-
-        var lowCutCoeff = lowCut <= 0f ? 0f : 1f - MathF.Exp(-2f * MathF.PI * DspHelper.LowCutHz(lowCut) / (float)sampleRate);
-        eqHpL.Coeff = lowCutCoeff;
-        eqHpR.Coeff = lowCutCoeff;
-
-        diffScaleTarget = DspHelper.DiffusionScale(diffusion);
-
-        wet1Target = width * 0.5f + 0.5f;
-        wet2Target = (1f - width) * 0.5f;
+        wet1.Target = width * 0.5f + 0.5f;
+        wet2.Target = (1f - width) * 0.5f;
 
         var angle = mix * (MathF.PI * 0.5f);
-        dryGainTarget = MathF.Cos(angle);
-        wetGainTarget = MathF.Sin(angle);
+        dryGain.Target = MathF.Cos(angle);
+        wetGain.Target = MathF.Sin(angle);
+        gliding = true;
 
         preDelay.SetDelaySamples((float)(preDelayMs * sampleRate / 1000.0));
     }

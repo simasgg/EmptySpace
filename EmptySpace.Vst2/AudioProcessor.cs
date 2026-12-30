@@ -16,11 +16,10 @@ namespace EmptySpace.Vst2;
 /// delivered off the audio thread. An exception costs its block the reverb and no more: the dry input
 /// goes out, and the next block starts with an empty core.
 /// </summary>
-internal sealed class AudioProcessor(ReverbParameters parameters) : VstPluginAudioProcessor(AudioInputCount, AudioOutputCount, (int)(TailSeconds * 44100), noSoundInStop: false), IVstPluginBypass
+internal sealed class AudioProcessor(ReverbParameters parameters) : VstPluginAudioProcessor(AudioInputCount, AudioOutputCount, tailSize: 0, noSoundInStop: false), IVstPluginAudioProcessor, IVstPluginBypass
 {
     private const int AudioInputCount = 2;
     private const int AudioOutputCount = 2;
-    private const double TailSeconds = 4.0;
 
     private readonly ReverbParameters parameters = parameters ?? throw new ArgumentNullException(nameof(parameters));
     private readonly ReverbCore core = new();
@@ -38,10 +37,23 @@ internal sealed class AudioProcessor(ReverbParameters parameters) : VstPluginAud
         {
             base.SampleRate = value;
             if (value > 0f)
-            {
                 core.Prepare(value);
-                TailSize = (int)(TailSeconds * value);
-            }
+        }
+    }
+
+    /// <summary>
+    /// The tail at the present settings, in samples. The base class knows only a fixed one, hence the interface once more.
+    /// VST2 has no value for an endless tail; the largest number is what hosts take for it.
+    /// </summary>
+    int IVstPluginAudioProcessor.TailSize
+    {
+        get
+        {
+            Span<float> values = stackalloc float[ParameterTable.Count];
+            for (var i = 0; i < values.Length; i++)
+                values[i] = parameters[(ParamId)i].CurrentValue;
+
+            return (int)Math.Min(int.MaxValue, Math.Ceiling(ReverbTail.Seconds(values) * SampleRate));
         }
     }
 
@@ -55,6 +67,9 @@ internal sealed class AudioProcessor(ReverbParameters parameters) : VstPluginAud
         }
     }
 
+    /// <summary>Drops the tail, and every glide: the next block starts as the first one after loading does.</summary>
+    public void Reset() => core.Reset();
+
     public override void Process(VstAudioBuffer[] inChannels, VstAudioBuffer[] outChannels)
     {
         try
@@ -64,7 +79,7 @@ internal sealed class AudioProcessor(ReverbParameters parameters) : VstPluginAud
         catch (Exception)
         {
             // VST.NET would answer it with a message box on the audio thread, one for every block, and the host hangs behind it.
-            core.Reset();
+            Reset();
             PassInput(inChannels, outChannels);
         }
     }

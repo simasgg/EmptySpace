@@ -1,5 +1,6 @@
 using EmptySpace.Dsp.Parameters;
 using EmptySpace.Dsp.Shared;
+using EmptySpace.Tests;
 using EmptySpace.Vst3.Processing;
 
 namespace EmptySpace.Vst3.Tests;
@@ -132,7 +133,7 @@ public class RendererTests
         renderer.Flush();
 
         Assert.Equal(0, renderer.PendingEventCount);
-        Assert.True(renderer.Frozen);
+        Assert.Equal(1f, ((ReverbCore)BrokenCore.Read(renderer, "core")).Get(ParamId.Freeze));
     }
 
     [Theory]
