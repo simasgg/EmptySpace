@@ -42,4 +42,15 @@
     <Copy SourceFiles="@(_DeployPdb)" DestinationFolder="$(OutDir)deploy" SkipUnchangedFiles="true" />
   </Target>
 
+  <PropertyGroup>
+    <ReadyToRunFolder>deploy\</ReadyToRunFolder>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ReadyToRunFile Include="EmptySpace.Plugin.dll" DeployName="EmptySpace.Plugin.net.vst2" />
+    <ReadyToRunFile Include="EmptySpace.Dsp.dll;EmptySpace.Ui.dll;Jacobi.Vst.Core.dll;Jacobi.Vst.Plugin.Framework.dll" />
+  </ItemGroup>
+
+  <Import Project="..\ReadyToRun.targets" />
+
 </Project>

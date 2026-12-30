@@ -44,6 +44,7 @@
 
   <ItemGroup>
     <Compile Include="..\EmptySpace.Tests\BrokenCore.cs" Link="BrokenCore.cs" />
+    <Compile Include="..\EmptySpace.Vst3.Tests\Sta.cs" Link="Sta.cs" />
   </ItemGroup>
 
 </Project>

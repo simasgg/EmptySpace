@@ -229,6 +229,45 @@ public class ReverbCoreTests
         }
     }
 
+    /// <summary>A host that only looks at a plugin may not have a sample rate yet, and says 0 or what happens to lie there.</summary>
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(-48000f)]
+    [InlineData(1e30f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void A_Sample_Rate_That_Is_None_Changes_Nothing(float sampleRate)
+    {
+        var input = Signal(4096);
+
+        var (left, right) = Render(Make(), input, 512, (2048, core => core.Prepare(sampleRate)));
+
+        var (expectedLeft, expectedRight) = Render(Make(), input, 512);
+        Assert.Equal(expectedLeft, left);
+        Assert.Equal(expectedRight, right);
+    }
+
+    [Theory]
+    [InlineData(1e-3f)]
+    [InlineData(1f)]
+    [InlineData(100f)]
+    [InlineData(1e6f)]
+    public void The_Strangest_Sample_Rate_Still_Plays(float sampleRate)
+    {
+        foreach (var mode in Enum.GetValues<ReverbMode>())
+        {
+            var core = Make();
+            core.Prepare(sampleRate);
+            core.Set(ParamId.Mode, (float)mode);
+
+            var (left, right) = Render(core, Signal(4096), 512);
+
+            Assert.True(left.Concat(right).All(float.IsFinite));
+            Assert.Contains(left, sample => sample != 0f);
+        }
+    }
+
     [Theory]
     [MemberData(nameof(EnginesAndRates))]
     public void PreDelay_Can_Be_Turned_To_Zero_While_It_Plays(ReverbMode mode, int sampleRate)

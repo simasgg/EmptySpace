@@ -1,0 +1,42 @@
+<Project>
+
+  <!-- A Release build compiles the plugin's managed files ahead of time (ReadyToRun) and puts them into the
+       deploy folder. Without that, .NET compiles each method when it is called first: the first blocks
+       after loading, and the first turn of a knob, would be compiled on the audio thread and come too
+       late. The files stay ordinary assemblies, and what runs often is still compiled again for the
+       machine it runs on; the sound is the same bit for bit.
+
+       A project names its files in @(ReadyToRunFile), as they are called in the output folder, with
+       DeployName where the deploy folder calls one differently, and the deploy folder in
+       $(ReadyToRunFolder), below the output folder. These are the files nobody has signed: the
+       plugin's own, NPlug's and VST.NET's. Microsoft's keep their signature, as they run when the
+       plugin is created and not while it plays. VST.NET's bridge is native and managed code in one
+       file, which the compiler does not take. tools\Release.ps1 checks that no file was forgotten.
+
+       The compiler is a package of the SDK's own runtime version. It is restored for every
+       configuration, because a restore does not know which one is going to be built. -->
+  <ItemGroup>
+    <PackageDownload Include="Microsoft.NETCore.App.Crossgen2.win-x64" Version="[$(BundledNETCoreAppPackageVersion)]" />
+  </ItemGroup>
+
+  <Target Name="CompileReadyToRun" AfterTargets="BuildVst3Bundle;DeployVstNet" DependsOnTargets="CompileReadyToRunFiles" Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <_ReadyToRunDeployed Include="@(ReadyToRunFile)">
+        <DeployName Condition="'%(ReadyToRunFile.DeployName)' == ''">%(Identity)</DeployName>
+      </_ReadyToRunDeployed>
+    </ItemGroup>
+    <Copy SourceFiles="@(_ReadyToRunDeployed->'$(IntermediateOutputPath)r2r\%(Identity)')" DestinationFiles="@(_ReadyToRunDeployed->'$(OutDir)$(ReadyToRunFolder)%(DeployName)')" />
+  </Target>
+
+  <Target Name="CompileReadyToRunFiles" Inputs="@(ReadyToRunFile->'$(OutDir)%(Identity)');$(MSBuildThisFileFullPath)" Outputs="$(IntermediateOutputPath)r2r\done">
+    <PropertyGroup>
+      <_Crossgen>$(NuGetPackageRoot)microsoft.netcore.app.crossgen2.win-x64\$(BundledNETCoreAppPackageVersion)\tools\crossgen2.exe</_Crossgen>
+      <_SharedFrameworks>$(NetCoreTargetingPackRoot)\..\shared</_SharedFrameworks>
+      <_CrossgenOptions>--targetos:windows --targetarch:x64 -O -r "$(OutDir)*.dll" -r "$(_SharedFrameworks)\Microsoft.NETCore.App\$(BundledNETCoreAppPackageVersion)\*.dll" -r "$(_SharedFrameworks)\Microsoft.WindowsDesktop.App\$(BundledNETCoreAppPackageVersion)\*.dll"</_CrossgenOptions>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)r2r" />
+    <Exec Command="&quot;$(_Crossgen)&quot; &quot;$(OutDir)%(ReadyToRunFile.Identity)&quot; -o &quot;$(IntermediateOutputPath)r2r\%(ReadyToRunFile.Identity)&quot; $(_CrossgenOptions)" StandardOutputImportance="low" />
+    <Touch Files="$(IntermediateOutputPath)r2r\done" AlwaysCreate="true" />
+  </Target>
+
+</Project>

@@ -20,14 +20,29 @@ internal abstract partial class PluginEditorHost(IEditorParameters parameters, s
     /// <summary>The hosted control while the editor is open.</summary>
     internal ReverbEditorControl? Control => control;
 
-    public void Open(nint parent)
+    /// <summary>
+    /// Opens the panel in a window, and tells whether it is there. A host may hand over a handle that is no window,
+    /// and Windows does not let every window into one of another DPI mode: the panel would then stand on the desktop, or nowhere.
+    /// </summary>
+    public bool Open(nint parent)
     {
         Close();
+        if (!IsWindow(parent))
+            return false;
+
         var editor = new ReverbEditorControl { Location = Point.Empty };
         editor.Initialize(parameters, formatLabel);
         SetParent(editor.Handle, parent);
+        if ((int)GetParent(editor.Handle) != (int)parent)   // a handle has 32 bits; what a host has in the upper half does not count
+        {
+            editor.Dispose();
+            return false;
+        }
+
         editor.Show();
         control = editor;
+
+        return true;
     }
 
     public void Close()
@@ -41,4 +56,11 @@ internal abstract partial class PluginEditorHost(IEditorParameters parameters, s
 
     [LibraryImport("user32.dll")]
     private static partial nint SetParent(nint child, nint parent);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetParent(nint child);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindow(nint window);
 }

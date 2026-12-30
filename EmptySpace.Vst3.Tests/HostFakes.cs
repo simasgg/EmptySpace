@@ -77,29 +77,36 @@ internal sealed class RecordingHandler : IAudioControllerHandler
 
 /// <summary>
 /// One audio bus in native memory, laid out as VST3's AudioBusBuffers (channel count, silence
-/// flags, channel pointers), so a test can hand the processor exactly what a host does.
+/// flags, channel pointers), so a test can hand the processor exactly what a host does — also what it
+/// leaves out.
 /// </summary>
 internal sealed unsafe class NativeBus : IDisposable
 {
     private readonly byte* bus;
     private readonly float** channels;
-    private readonly int channelCount;
+    private readonly float*[] memory;
     private readonly int frames;
 
     public NativeBus(int channelCount, int frames)
     {
-        this.channelCount = channelCount;
         this.frames = frames;
         bus = (byte*)NativeMemory.AllocZeroed(24);
         channels = (float**)NativeMemory.AllocZeroed((nuint)(channelCount * sizeof(float*)));
+        memory = new float*[channelCount];
         for (var c = 0; c < channelCount; c++)
-            channels[c] = (float*)NativeMemory.AllocZeroed((nuint)(frames * sizeof(float)));
+            memory[c] = (float*)NativeMemory.AllocZeroed((nuint)(frames * sizeof(float)));
 
-        *(int*)bus = channelCount;
-        *(float***)(bus + 16) = channels;
+        PutBack();
     }
 
     public AudioBusBuffers* Buffers => (AudioBusBuffers*)bus;
+
+    /// <summary>What the bus says of itself.</summary>
+    public int ChannelCount
+    {
+        get => *(int*)bus;
+        set => *(int*)bus = value;
+    }
 
     public ulong SilenceFlags
     {
@@ -107,22 +114,27 @@ internal sealed unsafe class NativeBus : IDisposable
         set => *(ulong*)(bus + 8) = value;
     }
 
-    public Span<float> Channel(int channel) => new(channels[channel], frames);
+    /// <summary>The memory of a channel, whether the plugin is given it or not.</summary>
+    public Span<float> Channel(int channel) => new(memory[channel], frames);
 
-    /// <summary>What a host does that has no memory for the bus: the channels are there, their pointers are null.</summary>
-    public void LeaveOut()
+    /// <summary>The channel is there, and its pointer is null.</summary>
+    public void LeaveOut(int channel) => channels[channel] = null;
+
+    /// <summary>The bus says that it has channels, and gives no list of them.</summary>
+    public void LeaveOutTheList() => *(float***)(bus + 16) = null;
+
+    public void PutBack()
     {
-        for (var c = 0; c < channelCount; c++)
-        {
-            NativeMemory.Free(channels[c]);
-            channels[c] = null;
-        }
+        ChannelCount = memory.Length;
+        *(float***)(bus + 16) = channels;
+        for (var c = 0; c < memory.Length; c++)
+            channels[c] = memory[c];
     }
 
     public void Dispose()
     {
-        for (var c = 0; c < channelCount; c++)
-            NativeMemory.Free(channels[c]);
+        foreach (var channel in memory)
+            NativeMemory.Free(channel);
 
         NativeMemory.Free(channels);
         NativeMemory.Free(bus);
@@ -165,58 +177,4 @@ internal sealed class ParameterQueues(params (int Id, (int Offset, double Value)
 
     [UnsafeAccessor(UnsafeAccessorKind.Constructor)]
     private static extern AudioParameterValueQueue NewQueue(IAudioParameterValueQueueBackend backend, nint context);
-}
-
-/// <summary>The controller as a host has it: made by the exported factory and called through its table of functions.</summary>
-internal sealed unsafe class NativeController : IDisposable
-{
-    private static readonly Guid EditController = new("DCD7BBE3-7742-448D-A874-AACC979C759E");
-
-    private readonly void* controller;
-
-    public NativeController()
-    {
-        var factory = (void*)EmptySpaceFactory.Create().Export();
-        var classId = PluginIdentity.ControllerClassId;
-        var interfaceId = EditController;
-        void* created = null;
-        var result = ((delegate* unmanaged[MemberFunction]<void*, Guid*, Guid*, void**, int>)Function(factory, 6))(factory, &classId, &interfaceId, &created);
-        Assert.Equal(0, result);
-        controller = created;
-    }
-
-    /// <summary>IEditController::normalizedParamToPlain.</summary>
-    public double ToPlain(int id, double normalized) => ((delegate* unmanaged[MemberFunction]<void*, uint, double, double>)Function(controller, 12))(controller, (uint)id, normalized);
-
-    /// <summary>IEditController::plainParamToNormalized.</summary>
-    public double ToNormalized(int id, double plain) => ((delegate* unmanaged[MemberFunction]<void*, uint, double, double>)Function(controller, 13))(controller, (uint)id, plain);
-
-    public void Dispose() => ((delegate* unmanaged[MemberFunction]<void*, uint>)Function(controller, 2))(controller);
-
-    private static void* Function(void* instance, int index) => (*(void***)instance)[index];
-}
-
-/// <summary>Runs a piece of UI work on its own STA thread, as a host's UI thread is, and rethrows what it threw.</summary>
-internal static class Sta
-{
-    public static void Run(Action action)
-    {
-        Exception? failure = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                failure = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (failure != null)
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
-    }
 }

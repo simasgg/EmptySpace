@@ -2,7 +2,7 @@ using Jacobi.Vst.Core;
 using Jacobi.Vst.Plugin.Framework;
 using Jacobi.Vst.Plugin.Framework.Plugin;
 using Microsoft.Extensions.DependencyInjection;
-using System.Runtime;
+using EmptySpace.Dsp.Shared;
 using EmptySpace.Vst2.Editor;
 using EmptySpace.Vst2.Parameters;
 
@@ -29,14 +29,29 @@ internal sealed class EmptySpacePlugin : VstPluginWithServices
 
     public EmptySpacePlugin() : base(PluginName, UniquePluginId, new VstProductInfo(ProductName, VendorName, PluginVersion), DefaultCategory)
     {
-        GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
     }
 
     /// <summary>The host starts the plugin. Some stop and start it only to get rid of what still sounds.</summary>
     public override void Resume()
     {
+        CollectorMode.AskForShortPauses();
         GetInstance<AudioProcessor>()?.Reset();
         base.Resume();
+    }
+
+    /// <summary>
+    /// The host closes the plugin. VST.NET never lets go of it and disposes none of its parts, so the panel would
+    /// stay on the screen, where the next click meets a plugin without a host, and the core in the memory.
+    /// </summary>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            GetInstance<PluginEditor>()?.Close();
+            GetInstance<AudioProcessor>()?.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     protected override void ConfigureServices(IServiceCollection services)
@@ -45,12 +60,13 @@ internal sealed class EmptySpacePlugin : VstPluginWithServices
         services.AddSingleton(provider => provider.GetRequiredService<PluginParameters>().ReverbParameters);
         services.AddSingletonAll<PluginPrograms>();
 
-        // One object for both interfaces. AddSingletonAll makes one for each: the host would then bypass a processor that never plays.
+        // One object for whatever it is asked as. AddSingletonAll makes one for each interface: the host would then
+        // bypass a processor that never plays.
         services.AddSingleton<AudioProcessor>();
         services.AddSingleton<IVstPluginAudioProcessor>(provider => provider.GetRequiredService<AudioProcessor>());
         services.AddSingleton<IVstPluginBypass>(provider => provider.GetRequiredService<AudioProcessor>());
-
-        services.AddSingletonAll<PluginEditor>();
+        services.AddSingleton<PluginEditor>();
+        services.AddSingleton<IVstPluginEditor>(provider => provider.GetRequiredService<PluginEditor>());
     }
 
     internal static int ToVstVersion(Version? version) => version is null ? 0 : version.Major * 1000 + Digit(version.Minor) * 100 + Digit(version.Build) * 10 + Digit(version.Revision);

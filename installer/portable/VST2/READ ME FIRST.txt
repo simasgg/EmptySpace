@@ -1,0 +1,22 @@
+EmptySpace, the VST2 plugin
+
+1. Install these two from Microsoft, if this computer does not have them, before your host
+   finds the plugin. Without them it does not load, and the host may close when it tries.
+
+   .NET 10 Desktop Runtime (x64)
+   https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe
+
+   Visual C++ v14 Redistributable (x64)
+   https://aka.ms/vc14/vc_redist.x64.exe
+
+2. Copy the folder EmptySpace to
+
+   C:\Program Files\Common Files\VST2
+
+   or to another folder your host searches. The files in it belong together: the host loads
+   EmptySpace.Plugin.dll, which needs the others beside it.
+
+3. Let your host search for plugins again.
+
+To remove EmptySpace, delete the folder. The installer does all of this by itself:
+https://github.com/simasgg/EmptySpace/releases

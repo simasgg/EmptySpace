@@ -5,15 +5,18 @@
 
 .DESCRIPTION
     1. Builds the solution for x64 Release - the build lays out the VST2 deploy folder and the
-       VST3 bundle.
+       VST3 bundle, and compiles their managed files ahead of time (ReadyToRun.targets). One that
+       was left out stops the release.
     2. Runs the test suites (Steinberg's VST3 validator included), loads the Release plugins
        natively with tools\Test-PluginLoad.ps1, each on its own and both in one process, and tries
-       step 4 with broken downloads (tools\Test-Release.ps1). -SkipTests skips all of it.
+       this script's own checks with what they are there for (tools\Test-Release.ps1). -SkipTests
+       skips all of it.
     3. With -SignCommand, signs our binaries (the installer is signed as ISCC writes it).
     4. Downloads the bundled prerequisites into installer\redist (cached; gitignored). A download or
        a cached copy without Microsoft's signature is not used.
     5. Compiles installer\EmptySpace.iss with Inno Setup 6.
-    6. Packs the portable zips (VST3, VST2), each with the licences.
+    6. Packs the portable zips (VST3, VST2), each with the licences and a text that says what the
+       plugin needs (installer\portable).
     7. Writes RELEASE-NOTES-<version>.md, the text for the GitHub release: the lead of the version's
        CHANGELOG.md section (the text above its first ### heading; the ### sections under it are
        the full record and stay out), with the file sizes and SHA-256 hashes appended.
@@ -146,11 +149,6 @@ function Find-Iscc
     return $iscc
 }
 
-function Remove-Symbols([string]$folder)
-{
-    Get-ChildItem $folder -Recurse -Filter *.pdb -ErrorAction SilentlyContinue | Remove-Item -Force
-}
-
 function Assert-File([string]$path, [string]$what)
 {
     if (-not (Test-Path $path))
@@ -171,33 +169,6 @@ function Invoke-Sign([string[]]$folders)
             Write-Host "    sign     $($file.Name)"
             Invoke-Checked "Signing $($file.Name)" { Invoke-Expression ($SignCommand.Replace('$f', "`"$($file.FullName)`"")) }
         }
-    }
-}
-
-function New-Zip([string]$zipPath, [hashtable]$layout)
-{
-    if (Test-Path $zipPath)
-    {
-        Remove-Item $zipPath -Force
-    }
-
-    # Staged under named folders so the zip extracts into them, not into loose DLLs.
-    $stage = Join-Path ([IO.Path]::GetTempPath()) ('emptyspace-zip-' + [Guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $stage -Force | Out-Null
-    try
-    {
-        foreach ($target in $layout.Keys)
-        {
-            $destination = Join-Path $stage $target
-            New-Item -ItemType Directory -Path $destination -Force | Out-Null
-            Copy-Item (Join-Path $layout[$target] '*') $destination -Recurse
-        }
-        Remove-Symbols $stage
-        Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipPath
-    }
-    finally
-    {
-        Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -284,6 +255,7 @@ if ($includeVst2)
 }
 foreach ($folder in @($vst3Bundle) + $(if ($includeVst2) { @($vst2Deploy) } else { @() }))
 {
+    Assert-Precompiled $folder
     $files = Get-ChildItem $folder -Recurse -File
     Write-Host ("    {0,-70} {1,3} files, {2}" -f $folder.Substring($root.Length + 1), $files.Count, (Format-Size ($files | Measure-Object -Property Length -Sum).Sum))
 }
@@ -313,7 +285,7 @@ if (-not $SkipTests)
         Invoke-LoadTest 'Test-PluginLoad (both formats in one process)' $plugins -SameProcess
     }
 
-    Write-Step 'Trying the download of the prerequisites (tools\Test-Release.ps1)'
+    Write-Step 'Trying the checks of this script (tools\Test-Release.ps1)'
     Invoke-Checked 'Test-Release' { & $ps51 -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\Test-Release.ps1') -Iscc (Find-Iscc) }
 }
 
@@ -389,13 +361,13 @@ if (-not $SkipZip)
 {
     Write-Step 'Packing the portable zips'
     $zip = Join-Path $distDir "EmptySpace-$version-VST3-portable.zip"
-    New-Zip $zip @{ 'EmptySpace.vst3' = $vst3Bundle; 'EmptySpace.vst3\Contents\Resources\Licenses' = $licensesDir }
+    New-PortableZip $zip 'VST3' $vst3Bundle
     $artifacts += $zip
 
     if ($includeVst2)
     {
         $zip = Join-Path $distDir "EmptySpace-$version-VST2-portable.zip"
-        New-Zip $zip @{ 'EmptySpace' = $vst2Deploy; 'EmptySpace\Licenses' = $licensesDir }
+        New-PortableZip $zip 'VST2' $vst2Deploy
         $artifacts += $zip
     }
 }

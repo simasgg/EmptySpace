@@ -1,3 +1,4 @@
+using System.Reflection;
 using EmptySpace.Dsp.Parameters;
 using EmptySpace.Dsp.Shared;
 using EmptySpace.Tests;
@@ -6,10 +7,9 @@ using EmptySpace.Vst3.Processing;
 namespace EmptySpace.Vst3.Tests;
 
 /// <summary>
-/// The block renderer the processor drives: a parameter point lands on the sample the host placed
-/// it (the same render as the core with the change applied exactly there), a block cut without a
-/// change renders bit-identically to an uncut one, the bypass point drives the core's soft bypass,
-/// and a flush applies everything at once.
+/// The block renderer the processor drives: a block cut without a change renders bit-identically to an uncut one, the
+/// bypass point drives the core's soft bypass, a flush applies everything at once, and silence is flagged. How a curve
+/// is played is in <see cref="AutomationTests"/>.
 /// </summary>
 public class RendererTests
 {
@@ -22,15 +22,6 @@ public class RendererTests
         renderer.Prepare(SampleRate, Block);
 
         return renderer;
-    }
-
-    private static ReverbCore PreparedCore()
-    {
-        var core = new ReverbCore();
-        core.EnsureCapacity(1024);
-        core.Prepare(SampleRate);
-
-        return core;
     }
 
     private static (float[] Left, float[] Right) Signal(int length, int start)
@@ -47,40 +38,26 @@ public class RendererTests
         return (left, right);
     }
 
-    [Fact]
-    public void A_Point_Lands_On_The_Sample_The_Host_Placed_It()
+    [Theory]
+    [InlineData(0.0, 0)]
+    [InlineData(-48000.0, -1)]
+    [InlineData(1e300, int.MaxValue)]
+    [InlineData(double.NaN, int.MinValue)]
+    [InlineData(double.PositiveInfinity, 1)]
+    public void A_Set_Up_That_Makes_No_Sense_Leaves_The_Last_One(double sampleRate, int maxFrames)
     {
-        const int offset = 300;
-        var renderer = Prepared();
-        var core = PreparedCore();
-        var outLeft = new float[Block];
-        var outRight = new float[Block];
-        var expectedLeft = new float[Block];
-        var expectedRight = new float[Block];
+        BlockRenderer odd = Prepared(), plain = Prepared();
+        odd.Prepare(sampleRate, maxFrames);
+        Assert.Equal(SampleRate, odd.SampleRate);
 
-        for (var block = 0; block < 20; block++)
-        {
-            var (left, right) = Signal(Block, block * Block);
-            if (block == 10)
-            {
-                renderer.AddParameter(offset, PluginIdentity.ToVst3Id(ParamId.Mode), 1.0);
-                renderer.AddParameter(offset, PluginIdentity.ToVst3Id(ParamId.Size), 0.9);
-                renderer.Render(left, right, outLeft, outRight, Block);
+        const int length = 5000;   // more than any of the two set-ups announced
+        var (left, right) = Signal(length, 0);
+        float[] oddLeft = new float[length], oddRight = new float[length], plainLeft = new float[length], plainRight = new float[length];
+        odd.Render(left, right, oddLeft, oddRight, length);
+        plain.Render(left, right, plainLeft, plainRight, length);
 
-                core.Process(left.AsSpan(0, offset), right.AsSpan(0, offset), expectedLeft.AsSpan(0, offset), expectedRight.AsSpan(0, offset));
-                core.Set(ParamId.Mode, 1f);
-                core.Set(ParamId.Size, 0.9f);
-                core.Process(left.AsSpan(offset), right.AsSpan(offset), expectedLeft.AsSpan(offset), expectedRight.AsSpan(offset));
-            }
-            else
-            {
-                renderer.Render(left, right, outLeft, outRight, Block);
-                core.Process(left, right, expectedLeft, expectedRight);
-            }
-
-            Assert.Equal(expectedLeft, outLeft);
-            Assert.Equal(expectedRight, outRight);
-        }
+        Assert.Equal(plainLeft, oddLeft);
+        Assert.Equal(plainRight, oddRight);
     }
 
     [Fact]
@@ -96,8 +73,8 @@ public class RendererTests
         for (var block = 0; block < 20; block++)
         {
             var (left, right) = Signal(Block, block * Block);
-            cut.AddParameter(17, PluginIdentity.ToVst3Id(ParamId.Mix), ParameterTable.Get(ParamId.Mix).ToNormalized(0.30f));
-            cut.AddParameter(401, PluginIdentity.ToVst3Id(ParamId.Width), 1.0);
+            cut.AddPoint(17, PluginIdentity.ToVst3Id(ParamId.Mix), ParameterTable.Get(ParamId.Mix).ToNormalized(0.30f));
+            cut.AddPoint(401, PluginIdentity.ToVst3Id(ParamId.Width), 1.0);
             cut.Render(left, right, cutLeft, cutRight, Block);
             whole.Render(left, right, wholeLeft, wholeRight, Block);
 
@@ -114,7 +91,7 @@ public class RendererTests
         var outRight = new float[Block];
         var (left, right) = Signal(Block, 0);
 
-        renderer.AddParameter(0, PluginIdentity.BypassId, 1.0);
+        renderer.AddPoint(0, PluginIdentity.BypassId, 1.0);
         for (var block = 0; block < 200; block++)
             renderer.Render(left, right, outLeft, outRight, Block);
 
@@ -126,36 +103,46 @@ public class RendererTests
     public void A_Flush_Applies_Every_Point_At_Once_And_Unknown_Ids_Are_Ignored()
     {
         var renderer = Prepared();
-        renderer.AddParameter(0, PluginIdentity.ToVst3Id(ParamId.Freeze), 1.0);
-        renderer.AddParameter(0, 77777, 0.5);
-        Assert.Equal(1, renderer.PendingEventCount);
+        renderer.AddPoint(0, PluginIdentity.ToVst3Id(ParamId.Freeze), 1.0);
+        renderer.AddPoint(0, 77777, 0.5);
+        Assert.Equal(1, renderer.PendingPointCount);
 
         renderer.Flush();
 
-        Assert.Equal(0, renderer.PendingEventCount);
+        Assert.Equal(0, renderer.PendingPointCount);
         Assert.Equal(1f, ((ReverbCore)BrokenCore.Read(renderer, "core")).Get(ParamId.Freeze));
     }
 
     [Theory]
     [InlineData(float.NaN)]
     [InlineData(float.PositiveInfinity)]
-    [InlineData(float.NegativeInfinity)]
-    public void A_Sample_That_Is_No_Number_Is_Not_Silence(float sample)
-    {
-        Assert.True(BlockRenderer.IsSilent([0f, 0f, 0f]));
-        Assert.False(BlockRenderer.IsSilent([0f, sample, 0f]));
-    }
-
-    [Fact]
-    public void An_Empty_Input_Renders_Silence_In()
+    [InlineData(1e-6f)]
+    public void Only_What_Is_Below_The_Limit_For_A_While_Is_Silence(float sample)
     {
         var renderer = Prepared();
-        var outLeft = new float[Block];
-        var outRight = new float[Block];
+        var (left, right) = (new float[Block], new float[Block]);
+        Assert.Equal(3UL, renderer.Render(default, default, left, right, Block));   // an empty core has been silent all along
 
-        renderer.Render(ReadOnlySpan<float>.Empty, ReadOnlySpan<float>.Empty, outLeft, outRight, Block);
+        // A sample as the last one of what the core rendered.
+        ((float[])BrokenCore.Read(renderer, "outputLeft"))[Block - 1] = sample;
+        Assert.Equal(2UL, Write(renderer, left, right));
+        Assert.Equal(sample, left[Block - 1]);
 
-        Assert.True(BlockRenderer.IsSilent(outLeft));
-        Assert.True(BlockRenderer.IsSilent(outRight));
+        ((float[])BrokenCore.Read(renderer, "outputLeft"))[Block - 1] = 1e-7f;
+        for (var block = 0; block < SampleRate / 10 / Block; block++)
+            Assert.Equal(2UL, Write(renderer, left, right));
+
+        Assert.Equal(1e-7f, left[Block - 1]);
+        Assert.Equal(3UL, Write(renderer, left, right));
+        Assert.Equal(0f, left[Block - 1]);
+
+        ((float[])BrokenCore.Read(renderer, "outputLeft"))[Block - 1] = sample;
+        Assert.Equal(2UL, Write(renderer, left, right));
+        renderer.Reset();
+        Assert.Equal(3UL, renderer.Render(default, default, left, right, Block));
     }
+
+    private static ulong Write(BlockRenderer renderer, float[] left, float[] right) => (ulong)typeof(BlockRenderer).GetMethod("Write", BindingFlags.NonPublic | BindingFlags.Instance)!.CreateDelegate<WriteCall>(renderer)(left, right, left.Length);
+
+    private delegate ulong WriteCall(Span<float> outLeft, Span<float> outRight, int count);
 }

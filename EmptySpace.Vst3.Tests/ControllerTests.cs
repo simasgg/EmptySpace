@@ -1,5 +1,6 @@
 using EmptySpace.Dsp.Parameters;
 using EmptySpace.Dsp.Shared;
+using EmptySpace.Tests;
 using EmptySpace.Ui;
 using EmptySpace.Vst3.Editor;
 using EmptySpace.Vst3.Processing;
@@ -129,6 +130,27 @@ public class ControllerTests
         Assert.Equal(0.4, ((IAudioController)controller).GetParameterNormalized(Id(ParamId.HighCut)), 6);
         Assert.Equal(1.0, ((IAudioController)controller).GetParameterNormalized(Id(ParamId.ModShape)));
         Assert.Empty(handler.Calls);
+    }
+
+    [Fact]
+    public void A_State_That_Arrives_While_A_Knob_Is_Held_Is_No_Edit()
+    {
+        var (controller, handler) = Open();
+        var parameters = new EditorParameters(controller);
+        var id = Id(ParamId.Size);
+        parameters.BeginEdit(ParamId.Size);
+        parameters.Set(ParamId.Size, 0.6f);
+
+        // The host takes a step back, or loads a preset.
+        ((IAudioController)controller).SetComponentState(new MemoryStream("""{"parameters":{"Size":0.1}}"""u8.ToArray()));
+        Assert.Equal(0.1f, parameters.Get(ParamId.Size), 6);
+        Assert.Throws<ArgumentException>(() => ((IAudioController)controller).SetComponentState(new MemoryStream()));
+
+        parameters.Set(ParamId.Size, 0.7f);
+        parameters.EndEdit(ParamId.Size);
+
+        Assert.Equal([$"begin {id}", $"perform {id}", $"perform {id}", $"end {id}"], handler.Calls);
+        Assert.Equal(0.7, handler.Performed[^1].Value, 6);
     }
 
     [Fact]

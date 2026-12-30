@@ -8,9 +8,10 @@ namespace EmptySpace.Vst3.Editor;
 /// <see cref="PluginEditorHost"/> embeds the shared panel in the host's window, and this answers the
 /// plug-view calls. The size is fixed (954×430 — the panel does not scale), so a host's resize
 /// request is pinned back to it and a content scale factor is declined; keys and the wheel go to the
-/// panel through its own window, not through the host.
+/// panel through its own window, not through the host. A panel that cannot be opened is an exception, which NPlug
+/// makes an error code of. The view is disposed with the host's last reference to it.
 /// </summary>
-internal sealed class EmptySpaceView(EmptySpaceController controller) : PluginEditorHost(new EditorParameters(controller), FormatLabel), IAudioPluginView
+internal sealed class EmptySpaceView(EmptySpaceController controller) : PluginEditorHost(new EditorParameters(controller), FormatLabel), IAudioPluginView, IDisposable
 {
     private const string FormatLabel = "EmptySpace VST3";
 
@@ -18,9 +19,15 @@ internal sealed class EmptySpaceView(EmptySpaceController controller) : PluginEd
 
     public bool IsPlatformTypeSupported(AudioPluginViewPlatform platform) => platform == AudioPluginViewPlatform.Hwnd;
 
-    public void Attached(nint parent, AudioPluginViewPlatform type) => Open(parent);
+    public void Attached(nint parent, AudioPluginViewPlatform type)
+    {
+        if (!IsPlatformTypeSupported(type) || !Open(parent))
+            throw new ArgumentException("The panel cannot open in this window.");
+    }
 
     public void Removed() => Close();
+
+    public void Dispose() => Close();
 
     public bool OnWheel(float distance) => false;
 

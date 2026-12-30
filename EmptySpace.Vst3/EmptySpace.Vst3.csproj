@@ -49,6 +49,15 @@
     <InternalsVisibleTo Include="EmptySpace.Vst3.Tests" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <ReadyToRunFolder>deploy\EmptySpace.vst3\Contents\x86_64-win\</ReadyToRunFolder>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ReadyToRunFile Include="EmptySpace.dll;EmptySpace.Dsp.dll;EmptySpace.Ui.dll;NPlug.dll" />
+  </ItemGroup>
+
   <Import Project="Bundle.targets" />
+  <Import Project="..\ReadyToRun.targets" />
 
 </Project>

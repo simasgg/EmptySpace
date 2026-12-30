@@ -4,12 +4,9 @@ using Jacobi.Vst.Plugin.Framework;
 namespace EmptySpace.Vst2.Parameters;
 
 /// <summary>
-/// Declares the reverb's VST parameters from <see cref="ParameterTable"/> and exposes a
-/// <see cref="VstParameterManager"/> for each, indexed by <see cref="ParamId"/>, so the audio
-/// processor and the editor can read live (host-automatable) values. The table's frozen host names,
-/// labels and defaults make the host-facing list byte-identical to 1.1. Values are surfaced to the
-/// host normalized to 0..1 via <c>Normalize()</c>; the manager's CurrentValue stays in the
-/// parameter's own range (0..1, or milliseconds for pre-delay) — the table's plain value.
+/// Declares the reverb's VST parameters from <see cref="ParameterTable"/>, in its order and under its frozen host names, so
+/// the host-facing list is that of 1.1. The host sees a value from 0 to 1; here it is in the parameter's
+/// own range (0..1, or milliseconds for pre-delay) — the table's plain value.
 /// </summary>
 internal sealed class ReverbParameters
 {
@@ -19,90 +16,31 @@ internal sealed class ReverbParameters
 
     public ReverbParameters(PluginParameters parameters)
     {
-        var infos = parameters.ParameterInfos;
         var category = parameters.GetParameterCategory(CategoryName);
-
         managers = new VstParameterManager[ParameterTable.Count];
-        foreach (var info in ParameterTable.All)
-            managers[info.Index] = Add(infos, category, info);
+        foreach (var row in ParameterTable.All)
+        {
+            var info = new VstParameterInfo
+            {
+                Category = category,
+                CanBeAutomated = true,
+                Name = row.HostName,
+                DefaultValue = row.Default,
+                NormalizationInfo = new VstParameterNormalizationInfo { ScaleFactor = row.Range, NullOffset = -row.Min },
+            };
+            managers[row.Index] = info.ToManager();
+            parameters.ParameterInfos.Add(info);
+        }
     }
-
-    public VstParameterManager this[ParamId id] => managers[(int)id];
 
     public int Count => managers.Length;
 
-    private static VstParameterManager Add(VstParameterInfoCollection infos, VstParameterCategory category, ParamInfo info)
-    {
-        if (info.Kind != ParamKind.Continuous)
-            return AddSwitch(infos, category, info.HostName, info.HostLabel, info.HostShortLabel);
+    /// <summary>The parameter the host's and the panel's writes go to. There is none before the program is there.</summary>
+    public VstParameter? this[ParamId id] => managers[(int)id].ActiveParameter;
 
-        return info.Min == 0f && info.Max == 1f
-            ? AddNormalized(infos, category, info.HostName, info.HostLabel, info.HostShortLabel, info.Default)
-            : AddRanged(infos, category, info.HostName, info.HostLabel, info.HostShortLabel, (int)info.Min, (int)info.Max, info.Default);
-    }
-
-    private static VstParameterManager AddNormalized(VstParameterInfoCollection infos, VstParameterCategory category, string name, string label, string shortLabel, float defaultValue)
-    {
-        var info = new VstParameterInfo
-        {
-            Category = category,
-            CanBeAutomated = true,
-            Name = name,
-            Label = label,
-            ShortLabel = shortLabel,
-            LargeStepFloat = 0.1f,
-            SmallStepFloat = 0.01f,
-            StepFloat = 0.05f,
-            DefaultValue = defaultValue,
-        };
-
-        var manager = info.Normalize().ToManager();
-        infos.Add(info);
-
-        return manager;
-    }
-
-    private static VstParameterManager AddRanged(VstParameterInfoCollection infos, VstParameterCategory category, string name, string label, string shortLabel, int min, int max, float def)
-    {
-        var info = new VstParameterInfo
-        {
-            Category = category,
-            CanBeAutomated = true,
-            Name = name,
-            Label = label,
-            ShortLabel = shortLabel,
-            MinInteger = min,
-            MaxInteger = max,
-            LargeStepInteger = 10,
-            StepInteger = 1,
-            DefaultValue = def,
-        };
-
-        var manager = info.Normalize().ToManager();
-        infos.Add(info);
-
-        return manager;
-    }
-
-    private static VstParameterManager AddSwitch(VstParameterInfoCollection infos, VstParameterCategory category, string name, string label, string shortLabel)
-    {
-        var info = new VstParameterInfo
-        {
-            Category = category,
-            CanBeAutomated = true,
-            Name = name,
-            Label = label,
-            ShortLabel = shortLabel,
-            MinInteger = 0,
-            MaxInteger = 1,
-            LargeStepInteger = 1,
-            StepInteger = 1,
-            DefaultValue = 0f,
-        };
-
-        var manager = info.Normalize().ToManager();
-        infos.Add(info);
-
-        return manager;
-    }
+    /// <summary>
+    /// The present plain value. It is not the manager's <c>CurrentValue</c>, which follows by an event: when the host and the
+    /// panel write at the same moment, from two threads, an older value can stay in there.
+    /// </summary>
+    public float Value(ParamId id) => this[id]?.Value ?? ParameterTable.Get(id).Default;
 }

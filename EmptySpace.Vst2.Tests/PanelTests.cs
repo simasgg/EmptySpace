@@ -342,7 +342,7 @@ public partial class PanelTests
     public void A_Value_That_Is_No_Number_Shows_As_The_Default() => OnUiThread((host, window) =>
     {
         const int size = (int)ParamId.Size;
-        Assert.True(host.Commands.String2Parameter(size, "NaN"));   // the framework takes it
+        host.Parameters[size].Value = float.NaN;   // the commands let none through
         Assert.True(host.Commands.EditorOpen(window.Handle));
 
         new Hand(window.Panel, new Point(102, 203)).Drag(50);

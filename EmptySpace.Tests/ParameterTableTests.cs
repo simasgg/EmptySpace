@@ -1,3 +1,4 @@
+using System.Globalization;
 using EmptySpace.Dsp.Parameters;
 using EmptySpace.Dsp.Shared;
 
@@ -5,9 +6,9 @@ namespace EmptySpace.Tests;
 
 /// <summary>
 /// The parameter table both plugin formats and the editor read. Its layout is the identity of every
-/// saved project and automation lane (append-only), the VST2 names are frozen and fit VST2's
-/// 8-character cap, the defaults are the Default preset row, values map linearly onto a host's 0..1,
-/// and the readouts are exactly the strings the 1.1 editor drew — and read back.
+/// saved project and automation lane (append-only), the VST2 names are frozen, and all but three fit the
+/// seven letters VST2 has room for, the defaults are the Default preset row, values map linearly onto a
+/// host's 0..1, and the readouts are exactly the strings the 1.1 editor drew — and read back.
 /// </summary>
 public class ParameterTableTests
 {
@@ -35,13 +36,16 @@ public class ParameterTableTests
     }
 
     [Fact]
-    public void Vst2_Host_Names_Are_Frozen_And_Fit_Eight_Characters()
+    public void Vst2_Host_Names_Are_Frozen_And_A_Host_Shows_Seven_Letters_Of_Them()
     {
         string[] names = ["Mix", "Size", "Damping", "Width", "PreDelay", "Freeze", "Mode", "Bass", "ModDepth", "ModRate", "HighCut", "LowCut", "Diffuse", "ModShape"];
 
         Assert.Equal(names, ParameterTable.All.Select(info => info.HostName));
-        Assert.All(ParameterTable.All, info => Assert.InRange(info.HostName.Length, 1, 8));
-        Assert.All(ParameterTable.All, info => Assert.InRange(info.HostLabel.Length, 1, 8));
+
+        // Three of 1.1 are too long. They stay: hosts that save settings by name know them as they show them, cut.
+        Assert.Equal(["PreDelay", "ModDepth", "ModShape"], names.Where(name => name.Length > 7));
+        Assert.Equal(names.Length, names.Select(name => name[..Math.Min(7, name.Length)]).Distinct().Count());
+        Assert.All(ParameterTable.All.SelectMany(info => info.HostItems.Append(info.ShortTitle)), text => Assert.InRange(text.Length, 1, 7));
         Assert.Equal(ParameterTable.Count, ParameterTable.All.Select(info => info.Title).Distinct().Count());
     }
 
@@ -101,46 +105,123 @@ public class ParameterTableTests
         Assert.Equal("Sine", Get(ParamId.ModShape).Format(0.2f));
     }
 
-    [Fact]
-    public void Every_Readout_Reads_Back_To_Itself()
+    [Theory]
+    [InlineData("")]
+    [InlineData("en-US")]
+    [InlineData("de-DE")]
+    [InlineData("lt-LT")]
+    public void Every_Readout_Reads_Back_To_Itself(string language)
     {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(language);
+
+        // The two cuts are Off at one end, and a hair beside it a frequency again.
+        float[] besideTheEnds = [float.BitIncrement(0f), 1e-6f, 1e-4f, 0.002f, 0.0063f, 0.9999f, 0.99999f, 0.999992f, 0.999999f, float.BitDecrement(1f)];
+        var positions = Enumerable.Range(0, 1001).Select(step => step / 1000f).Concat(besideTheEnds).ToArray();
         foreach (var info in ParameterTable.All)
         {
-            for (var n = 0f; n <= 1f; n += 0.05f)
+            foreach (var position in positions)
             {
-                var text = info.Format(info.FromNormalized(n));
+                var text = info.Format(info.FromNormalized(position));
 
-                Assert.True(info.TryParse(text, out var value), $"{info.Id}: '{text}' did not parse");
-                Assert.Equal(text, info.Format(value));
+                Assert.True(info.TryParse(text, out var value), $"{info.Id} at {position}: '{text}' did not parse");
+                Assert.Equal((position, text), (position, info.Format(value)));
             }
         }
     }
 
-    [Fact]
-    public void Typed_Text_Is_Read_In_Display_Units()
+    /// <summary>What a person may type, and the readout it becomes. No readout: the text is refused.</summary>
+    public static TheoryData<ParamId, string, string?> TypedTexts => new()
     {
-        Assert.True(Get(ParamId.Mix).TryParse("45 %", out var mix));
-        Assert.Equal(0.45f, mix, 5);
-        Assert.True(Get(ParamId.PreDelay).TryParse("-5 ms", out var clamped));
-        Assert.Equal(0f, clamped);
-        Assert.True(Get(ParamId.HighCut).TryParse("4.5 kHz", out var highCut));
-        Assert.Equal("4500 Hz", Get(ParamId.HighCut).Format(highCut));
-        Assert.True(Get(ParamId.HighCut).TryParse("off", out var off));
-        Assert.Equal(1f, off);
-        Assert.True(Get(ParamId.LowCut).TryParse("OFF", out var lowOff));
-        Assert.Equal(0f, lowOff);
-        Assert.True(Get(ParamId.Bass).TryParse("2x", out var bass));
-        Assert.Equal("2.00 X", Get(ParamId.Bass).Format(bass));
-        Assert.True(Get(ParamId.Mode).TryParse("freeverb", out var mode));
-        Assert.Equal(1f, mode);
-        Assert.True(Get(ParamId.Freeze).TryParse("true", out var freeze));
-        Assert.Equal(1f, freeze);
-        Assert.True(Get(ParamId.ModShape).TryParse("1", out var shape));
-        Assert.Equal(1f, shape);
+        { ParamId.HighCut, "4500", "4500 Hz" },
+        { ParamId.HighCut, "4500Hz", "4500 Hz" },
+        { ParamId.HighCut, "4.5 kHz", "4500 Hz" },
+        { ParamId.HighCut, "4,5k", "4500 Hz" },
+        { ParamId.HighCut, "4,500 Hz", "4500 Hz" },
+        { ParamId.HighCut, "4,500", "4500 Hz" },
+        { ParamId.HighCut, "4 500 Hz", "4500 Hz" },
+        { ParamId.HighCut, "4\u00a0500 Hz", "4500 Hz" },
+        { ParamId.HighCut, "12,000 Hz", "12000 Hz" },
+        { ParamId.HighCut, "4,500.4 Hz", "4500 Hz" },
+        { ParamId.HighCut, "4 500,4 Hz", "4500 Hz" },
+        { ParamId.HighCut, "4,500 kHz", "4500 Hz" },
+        { ParamId.HighCut, "1.5e3 Hz", "1500 Hz" },
+        { ParamId.HighCut, "20 kHz", "20000 Hz" },
+        { ParamId.HighCut, "96000", "20000 Hz" },
+        { ParamId.HighCut, "off", "Off" },
+        { ParamId.HighCut, "0 Hz", null },
+        { ParamId.HighCut, "1.234,500 Hz", null },
+        { ParamId.HighCut, "45 00 Hz", null },
+        { ParamId.HighCut, "4500 bananas", null },
+        { ParamId.HighCut, "4500 ms", null },
+        { ParamId.HighCut, "4 MHz", null },
+        { ParamId.LowCut, "1,000 Hz", "1000 Hz" },
+        { ParamId.LowCut, "1 000", "1000 Hz" },
+        { ParamId.LowCut, "0.1 kHz", "100 Hz" },
+        { ParamId.LowCut, "1e2", "100 Hz" },
+        { ParamId.LowCut, "20 Hz", "20 Hz" },
+        { ParamId.LowCut, "5 Hz", "20 Hz" },
+        { ParamId.LowCut, "0,250 Hz", "20 Hz" },
+        { ParamId.LowCut, "0", "Off" },
+        { ParamId.LowCut, "0 Hz", "Off" },
+        { ParamId.LowCut, "OFF", "Off" },
+        { ParamId.PreDelay, "50", "50 ms" },
+        { ParamId.PreDelay, "50 MS", "50 ms" },
+        { ParamId.PreDelay, "0.05 s", "50 ms" },
+        { ParamId.PreDelay, "0,05 sec", "50 ms" },
+        { ParamId.PreDelay, "1 s", "200 ms" },
+        { ParamId.PreDelay, "-5 ms", "0 ms" },
+        { ParamId.PreDelay, "100 us", null },
+        { ParamId.PreDelay, "1 000 ms", null },
+        { ParamId.PreDelay, "50 Hz", null },
+        { ParamId.ModDepth, "0.4 ms", "0.40 ms" },
+        { ParamId.ModDepth, "0.001 s", "1.00 ms" },
+        { ParamId.ModDepth, "400 us", null },
+        { ParamId.ModDepth, "20 %", null },
+        { ParamId.ModRate, "0,250 Hz", "0.25 Hz" },
+        { ParamId.ModRate, "0.001 kHz", "1.00 Hz" },
+        { ParamId.ModRate, "2 kHz", "10.00 Hz" },
+        { ParamId.ModRate, "0", "0.10 Hz" },
+        { ParamId.ModRate, "500 mHz", null },
+        { ParamId.Bass, "2x", "2.00 X" },
+        { ParamId.Bass, "1,250", "1.25 X" },
+        { ParamId.Bass, "1.25 \u00d7", "1.25 X" },
+        { ParamId.Bass, "1/2", null },
+        { ParamId.Bass, "0 X", null },
+        { ParamId.Mix, "45", "45.0 %" },
+        { ParamId.Mix, "45.5 %", "45.5 %" },
+        { ParamId.Mix, "45,5 %", "45.5 %" },
+        { ParamId.Mix, "+45%", "45.0 %" },
+        { ParamId.Mix, "4.5e1 %", "45.0 %" },
+        { ParamId.Mix, "500 %", "100.0 %" },
+        { ParamId.Mix, "-6 dB", null },
+        { ParamId.Mix, "50 garbage", null },
+        { ParamId.Mix, "50 % wet", null },
+        { ParamId.Mix, "5e", null },
+        { ParamId.Mix, "1e99", null },
+        { ParamId.Mix, "NaN", null },
+        { ParamId.Mix, "loud", null },
+        { ParamId.Mix, "%", null },
+        { ParamId.Mix, "", null },
+        { ParamId.Size, "2 s", null },
+        { ParamId.Mode, "freeverb", "Freeverb" },
+        { ParamId.Mode, "0", "Plate" },
+        { ParamId.Mode, "2", null },
+        { ParamId.Freeze, "true", "On" },
+        { ParamId.Freeze, " on ", "On" },
+        { ParamId.Freeze, "0", "Off" },
+        { ParamId.Freeze, "sideways", null },
+        { ParamId.ModShape, "1", "Drift" },
+    };
 
-        Assert.False(Get(ParamId.Freeze).TryParse("sideways", out _));
-        Assert.False(Get(ParamId.Mix).TryParse("", out _));
-        Assert.False(Get(ParamId.Mix).TryParse("loud", out _));
-        Assert.False(Get(ParamId.Bass).TryParse("0 X", out _));
+    [Theory]
+    [MemberData(nameof(TypedTexts))]
+    public void Typed_Text_Is_Read_In_Display_Units(ParamId id, string text, string? readout)
+    {
+        foreach (var language in new[] { "", "en-US", "de-DE", "lt-LT" })
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(language);
+
+            Assert.Equal((language, readout), (language, Get(id).TryParse(text, out var value) ? Get(id).Format(value) : null));
+        }
     }
 }

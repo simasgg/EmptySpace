@@ -36,6 +36,10 @@ public sealed class ReverbCore
     private const float BypassSmoothTimeSeconds = 0.02f;
     private const float BypassSnap = 1e-4f;
 
+    // Beyond what any host works with. The buffers grow with both.
+    private const float SampleRateLimit = 1e6f;
+    private const int BlockSizeLimit = 1 << 20;
+
     // +60 dBFS: nothing above it is sound, and the feedback would hold it for minutes, NaN for good.
     private const float InputLimit = 1e3f;
 
@@ -95,10 +99,10 @@ public sealed class ReverbCore
             values[(int)id] = value;
     }
 
-    /// <summary>Prepares both engines for a sample rate (off the audio thread; allocates).</summary>
+    /// <summary>Prepares both engines for a sample rate (off the audio thread; allocates). One that is none changes nothing.</summary>
     public void Prepare(float sampleRate)
     {
-        if (sampleRate <= 0f)
+        if (!IsSampleRate(sampleRate))
             return;
 
         freeverb.Prepare(sampleRate, fvL.Length);
@@ -110,6 +114,11 @@ public sealed class ReverbCore
         lastMix = -1f;
         starting = true;
     }
+
+    public static bool IsSampleRate(float sampleRate) => sampleRate is > 0f and <= SampleRateLimit;
+
+    /// <summary>Whether a block size a host announces can be meant. A larger block is played all the same.</summary>
+    public static bool IsBlockSize(int count) => count is > 0 and <= BlockSizeLimit;
 
     /// <summary>Empties both engines: the next block starts without a tail, on the values it finds. Allocation-free.</summary>
     public void Reset()

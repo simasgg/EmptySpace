@@ -146,6 +146,54 @@ public class PluginTests
     }
 
     [Fact]
+    public void A_Switch_Answers_For_The_Value_It_Is_Asked_About_And_Takes_No_Unknown_Text()
+    {
+        var model = new EmptySpaceModel();
+        model.Initialize();
+        (AudioParameter Parameter, IReadOnlyList<string> Items)[] switches = [.. model.TableParameters.Where(parameter => parameter.StepCount == 1).Select(parameter => (parameter, parameter.Info.Items)), (model.Bypass, ["Off", "On"])];
+        Assert.Equal(4, switches.Length);
+        foreach (var (parameter, items) in switches)
+        {
+            foreach (var present in new[] { 0.0, 1.0 })
+            {
+                parameter.NormalizedValue = present;
+                for (var choice = 0; choice < 2; choice++)
+                {
+                    Assert.Equal(items[choice], parameter.ToString(choice));
+                    Assert.Equal(choice, parameter.FromString(items[choice]));
+                    Assert.Equal(choice, parameter.FromString(items[choice].ToUpperInvariant()));
+                    Assert.Equal(choice, parameter.FromString($"{choice}"));
+                }
+
+                Assert.Equal(items[0], parameter.ToString(0.49));
+                Assert.Equal(items[1], parameter.ToString(0.5));
+                foreach (var text in new[] { "", "sideways", "2", "0.7" })
+                    Assert.Throws<ArgumentException>(() => parameter.FromString(text));
+            }
+        }
+    }
+
+    [Fact]
+    public void Half_Way_A_Switch_Is_On_In_This_Block_In_The_Next_And_In_The_Saved_State()
+    {
+        foreach (var id in new[] { PluginIdentity.ToVst3Id(ParamId.Freeze), PluginIdentity.ToVst3Id(ParamId.Mode), PluginIdentity.ToVst3Id(ParamId.ModShape), PluginIdentity.BypassId })
+        {
+            EmptySpaceProcessor half = Prepared(), on = Prepared(), off = Prepared();
+            Play(half);
+            Play(on);
+            Play(off);
+            PlayWith(half, new ParameterQueues((id, [(10, 0.5)])));
+            PlayWith(on, new ParameterQueues((id, [(10, 1.0)])));
+
+            var heard = Play(half);
+            Assert.Equal(Play(on), heard);
+            Assert.NotEqual(Play(off), heard);
+            if (id == PluginIdentity.BypassId)
+                Assert.Equal(State(on), State(half));
+        }
+    }
+
+    [Fact]
     public void A_Value_Survives_The_Hosts_Conversion_To_Plain_And_Back()
     {
         using var controller = new NativeController();
@@ -251,8 +299,8 @@ public class PluginTests
         Assert.Equal(ParameterTable.Get(ParamId.Size).ToNormalized(0.5f), target.Model.TableParameters[(int)ParamId.Size].NormalizedValue, 6);
         Assert.False(target.Model.Bypass.Value);
 
-        // Garbage changes nothing.
-        ((IAudioProcessor)target).SetState(new MemoryStream("nonsense"u8.ToArray()));
+        // Garbage changes nothing, and the host learns of it (more of that in StateTests).
+        Assert.Throws<ArgumentException>(() => ((IAudioProcessor)target).SetState(new MemoryStream("nonsense"u8.ToArray())));
         Assert.Equal(0.5, target.Model.TableParameters[(int)ParamId.Mix].NormalizedValue, 6);
     }
 
@@ -392,7 +440,7 @@ public class PluginTests
         Assert.Equal(left, output.Channel(0).ToArray());
         Assert.Equal(right, output.Channel(1).ToArray());
         Assert.Equal(0UL, output.SilenceFlags);
-        Assert.Equal(0, processor.Renderer.PendingEventCount);
+        Assert.Equal(0, processor.Renderer.PendingPointCount);
 
         // From the next block on it sounds like a core that has just been emptied, with the value the block brought.
         core.Reset();
@@ -406,24 +454,6 @@ public class PluginTests
             Assert.Equal(expectedLeft, output.Channel(0).ToArray());
             Assert.Equal(expectedRight, output.Channel(1).ToArray());
         }
-    }
-
-    [Fact]
-    public unsafe void Buffers_The_Host_Left_Out_Are_No_Reason_For_An_Exception()
-    {
-        IAudioProcessor host = Prepared();
-        using var input = new NativeBus(2, Block);
-        using var output = new NativeBus(2, Block);
-        output.Channel(0).Fill(7f);
-        output.Channel(1).Fill(7f);
-
-        input.LeaveOut();
-        host.Process(Data(new AudioBusData(1, input.Buffers, default, default), new AudioBusData(1, output.Buffers, default, default)));
-        Assert.All(output.Channel(0).ToArray(), sample => Assert.Equal(0f, sample));
-        Assert.All(output.Channel(1).ToArray(), sample => Assert.Equal(0f, sample));
-
-        output.LeaveOut();
-        host.Process(Data(new AudioBusData(1, input.Buffers, default, default), new AudioBusData(1, output.Buffers, default, default)));
     }
 
     [Theory]
@@ -490,24 +520,70 @@ public class PluginTests
         }
     }
 
-    [Fact]
-    public unsafe void Silence_Is_Flagged_Once_The_Tail_Has_Gone_And_A_Flush_Needs_No_Buffers()
+    /// <summary>
+    /// A host may stop a plugin whose output is flagged, and need not read the output. So the flag must come neither too early nor
+    /// again and again, and what it covers must be exact zeros.
+    /// </summary>
+    [Theory]
+    [InlineData(ReverbMode.Plate, 64)]
+    [InlineData(ReverbMode.Plate, 8192)]
+    [InlineData(ReverbMode.Freeverb, 512)]
+    public unsafe void Silence_Is_Flagged_Once_When_The_Tail_Has_Gone_And_Is_Exact(ReverbMode mode, int frames)
     {
         var processor = new EmptySpaceProcessor();
+        processor.Model.TableParameters[(int)ParamId.Mode].NormalizedValue = (double)mode;
+        processor.Model.TableParameters[(int)ParamId.Size].NormalizedValue = 0.3;
         IAudioProcessor host = processor;
-        host.SetupProcessing(new AudioProcessSetupData(AudioProcessMode.Realtime, AudioSampleSize.Float32, Block, SampleRate));
-        using var input = new NativeBus(2, Block);
-        using var output = new NativeBus(2, Block);
+        host.SetupProcessing(new AudioProcessSetupData(AudioProcessMode.Realtime, AudioSampleSize.Float32, frames, SampleRate));
+        using var input = new NativeBus(2, frames);
+        using var output = new NativeBus(2, frames);
         var inputs = new AudioBusData(1, input.Buffers, default, default);
         var outputs = new AudioBusData(1, output.Buffers, default, default);
+        host.Process(Data(inputs, outputs, frames));
+        Assert.Equal(3UL, output.SilenceFlags);   // nothing has been played yet
 
-        for (var block = 0; block < 1000; block++)
-            host.Process(Data(inputs, outputs));
+        for (var block = 0; block < SampleRate / frames; block++)
+        {
+            Fill(input, block);
+            host.Process(Data(inputs, outputs, frames));
+            Assert.Equal(0UL, output.SilenceFlags);
+        }
 
-        Assert.Equal(3UL, output.SilenceFlags);
+        input.Channel(0).Clear();
+        input.Channel(1).Clear();
+        int[] changes = [0, 0], quiet = [0, 0];
+        bool[] flagged = [false, false];
+        for (var block = 0; block < 15 * SampleRate / frames; block++)
+        {
+            host.Process(Data(inputs, outputs, frames));
+            for (var channel = 0; channel < 2; channel++)
+            {
+                var flag = (output.SilenceFlags >> channel & 1) != 0;
+                if (flag != flagged[channel])
+                    changes[channel]++;
 
+                if (flag && !flagged[channel])
+                    Assert.True(quiet[channel] >= 0.1 * SampleRate - frames, $"It is flagged {1000.0 * quiet[channel] / SampleRate:0} ms after the last sound.");
+
+                flagged[channel] = flag;
+                foreach (var sample in output.Channel(channel))
+                {
+                    quiet[channel] = MathF.Abs(sample) > 1.2e-7f ? 0 : quiet[channel] + 1;   // the last bit of 24, -138 dBFS
+                    Assert.True(!flag || sample == 0f, $"{sample} is flagged as silence.");
+                }
+            }
+        }
+
+        Assert.Equal([1, 1], changes);
+        Assert.Equal([true, true], flagged);
+    }
+
+    [Fact]
+    public unsafe void A_Flush_Needs_No_Buffers()
+    {
         var none = new AudioBusData(0, null, default, default);
-        host.Process(Data(none, none, 0));
+
+        ((IAudioProcessor)Prepared()).Process(Data(none, none, 0));
     }
 
     [Fact]

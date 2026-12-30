@@ -36,13 +36,14 @@ doesn't already have them.
 > first run. Click **More info** → **Run anyway**, or use the portable zips instead.
 
 **Portable zips** (`EmptySpace-<version>-VST3-portable.zip`, `EmptySpace-<version>-VST2-portable.zip`)
-are published alongside it for manual installs; with them you install the prerequisites yourself.
-To remove the plugin: **Settings** → **Apps** → **EmptySpace** → **Uninstall**.
+are published alongside it for manual installs; with them you install the prerequisites yourself, and
+**first**: without .NET a host may close when it tries to load the VST2. A text in each zip says what is
+needed. To remove the plugin: **Settings** → **Apps** → **EmptySpace** → **Uninstall**.
 
 ### VST3 or VST2?
 
-- **Use the VST3 for new projects.** It is the current format, its automation is sample-accurate,
-  and it gets along with other .NET plugins in the same host process.
+- **Use the VST3 for new projects.** It is the current format, its automation follows the line you
+  draw, it takes mono tracks, and it gets along with other .NET plugins in the same host process.
 - **Projects made with EmptySpace 1.1 use the VST2** and keep doing so — hosts treat the two
   formats as different plugins. Leave the VST2 installed for them; they sound the same as in 1.1.
 - Two VST2 plugins built on VST.NET (EmptySpace and Noumenon, for instance) lock up when a host
@@ -55,7 +56,7 @@ To remove the plugin: **Settings** → **Apps** → **EmptySpace** → **Uninsta
 | OS | 64-bit Windows 10 or newer |
 | Host | Any **64-bit VST3** host; the VST2 for 1.1 projects and hosts without VST3 (developed against FL Studio). 32-bit hosts are not supported. |
 | Runtime | .NET 10 Desktop Runtime (x64), plus the Visual C++ v14 Redistributable (x64) for the VST2 — **installed for you** |
-| Channels | Stereo in → stereo out |
+| Channels | Stereo in → stereo out; the VST3 also takes mono on either side |
 
 ---
 
@@ -64,7 +65,9 @@ To remove the plugin: **Settings** → **Apps** → **EmptySpace** → **Uninsta
 Fourteen parameters, all host-automatable. The editor polls them every 33 ms, so automation drawn in
 the host moves the knobs live, and every knob gesture is reported back to the host as one touch so
 automation records. A VST3 host lists them by the panel's words (Decay, Pre-Delay, Engine, High
-Cut, LFO Shape …); the VST2 keeps the 8-character names below, so 1.1 automation lanes are untouched.
+Cut, LFO Shape …); the VST2 keeps the names below, so 1.1 automation lanes are untouched. VST2 has
+room for seven letters, so a host shows `PreDelay` as *PreDela*. Both formats show the host the
+panel's readouts and take typed values, with or without the unit: *30 %*, *0.05 s*, *4.5 kHz*, *Off*.
 The host's bypass button works in both formats, as a click-free crossfade; the VST3 lists it as a
 **Bypass** parameter.
 
@@ -164,9 +167,13 @@ re-dialling.
 - **The audio path never allocates.** Every buffer, LFO and filter is sized off the audio thread. The
   test suites assert that processing allocates **exactly 0 bytes** — in both engines, the core and the
   VST3 processor — and that output is **block-size-invariant**, so there are no GC dropouts and no
-  render≠playback drift.
-- **Sample-accurate VST3 automation.** The VST3 cuts each audio block at the host's parameter points;
-  because the output is block-size-invariant, a cut without a change costs nothing in sound.
+  render≠playback drift. Around the VST2, VST.NET itself leaves about 230 bytes per block behind.
+- **VST3 automation is played as a curve.** Between two of the host's points a value moves in a straight
+  line, in steps of 16 samples that the glides below round off, and a switch turns on its very
+  sample. So an export plays the curve as the playback does, whatever block size either uses: between
+  blocks of 64 and 8,192 samples, a moving PREDELAY differs by −64 dB at most, every other knob by −87.
+- **Nothing is compiled while it plays.** A release holds machine code made ahead of time (ReadyToRun);
+  otherwise .NET would compile the plugin during its first blocks, and they would come too late.
 - **Denormals are flushed** in every feedback path, so silence doesn't spike the CPU.
 - **Parameter changes glide**, sample by sample, so a jump doesn't click, and end exactly on the new
   value. The time constant is 20 ms (40 ms for the engine switch). PREDELAY sweeps like a tape delay
@@ -179,7 +186,7 @@ re-dialling.
 - The editor is **owner-drawn WinForms** — a monochrome dark instrument panel, no hue anywhere,
   954×430 — shared by both formats, running on the UI thread only, never touching the audio path.
 - The VST3 passes **Steinberg's VST3 validator**, run in the test suite and against every release
-  build and installed copy.
+  build.
 
 ---
 
@@ -228,7 +235,8 @@ dotnet run --project EmptySpace.EditorPreview -c Debug -p:Platform=x64
 | `EmptySpace.TestHarness` | Console: WAV in → reverb → WAV out, for fast DSP iteration without a DAW. |
 | `EmptySpace.EditorPreview` | Hosts the editor in a plain window so the GUI can be clicked and debugged in the IDE. |
 | `EmptySpace.Tests`, `EmptySpace.Vst2.Tests`, `EmptySpace.Vst3.Tests` | xUnit tests for the DSP and for both plugins as a host drives them, including the allocation, block-size-invariance and validator checks. |
-| `installer/`, `tools/` | Inno Setup script and licences for the installer; the no-DAW plugin load check; the release script's download of Microsoft's runtimes, and its test. |
+| `installer/`, `tools/` | Inno Setup script, licences and the texts in the portable zips; the no-DAW plugin load check; the steps of the release script that can go wrong without a word, and their test. |
+| `ReadyToRun.targets` | Compiles both plugins' files ahead of time in a Release build. |
 
 ---
 

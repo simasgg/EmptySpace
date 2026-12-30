@@ -35,15 +35,14 @@ internal sealed class TestHost : IVstHostCommands20
     public IVstPluginCommands24 Commands { get; }
 
     /// <summary>The core behind the blocks this host plays.</summary>
-    public ReverbCore Core
-    {
-        get
-        {
-            var plugin = (IVstPlugin)typeof(StdPluginCommandStub).GetProperty("Plugin", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stub)!;
+    public ReverbCore Core => (ReverbCore)BrokenCore.Read(Processor, "core");
 
-            return (ReverbCore)BrokenCore.Read(plugin.GetInstance<IVstPluginAudioProcessor>()!, "core");
-        }
-    }
+    public IVstPluginAudioProcessor Processor => Plugin.GetInstance<IVstPluginAudioProcessor>()!;
+
+    /// <summary>The values themselves, behind the commands that check what a host sends.</summary>
+    public VstParameterCollection Parameters => Plugin.GetInstance<IVstPluginParameters>()!.Parameters;
+
+    private IVstPlugin Plugin => (IVstPlugin)typeof(StdPluginCommandStub).GetProperty("Plugin", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stub)!;
 
     /// <summary>What the host answers when the plugin begins an edit. Many answer 0, also those that act on it.</summary>
     public bool AnswersEdits { get; init; } = true;

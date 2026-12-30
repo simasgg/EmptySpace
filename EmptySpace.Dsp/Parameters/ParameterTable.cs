@@ -12,20 +12,20 @@ public static class ParameterTable
 
     public static IReadOnlyList<ParamInfo> All { get; } =
     [
-        new() { Id = ParamId.Mix, HostName = "Mix", HostLabel = "Dry/Wet", HostShortLabel = "mix", Title = "Mix", ShortTitle = "Mix", Group = ParamGroup.Main, Display = ParamDisplay.Percent, Default = 0.30f },
-        new() { Id = ParamId.Size, HostName = "Size", HostLabel = "Size", HostShortLabel = "size", Title = "Decay", ShortTitle = "Decay", Group = ParamGroup.Main, Display = ParamDisplay.Percent, Default = 0.50f },
-        new() { Id = ParamId.Damping, HostName = "Damping", HostLabel = "Damp", HostShortLabel = "damp", Title = "Damping", ShortTitle = "Damping", Group = ParamGroup.Damping, Display = ParamDisplay.Percent, Default = 0.50f },
-        new() { Id = ParamId.Width, HostName = "Width", HostLabel = "Width", HostShortLabel = "wid", Title = "Width", ShortTitle = "Width", Group = ParamGroup.Shape, Display = ParamDisplay.Percent, Default = 1.00f },
-        new() { Id = ParamId.PreDelay, HostName = "PreDelay", HostLabel = "MilSecs", HostShortLabel = "ms", Title = "Pre-Delay", ShortTitle = "PreDly", Group = ParamGroup.Main, Display = ParamDisplay.Milliseconds, Max = 200f, Default = 10f },
-        new() { Id = ParamId.Freeze, HostName = "Freeze", HostLabel = "On/Off", HostShortLabel = "frz", Title = "Freeze", ShortTitle = "Freeze", Group = ParamGroup.Main, Kind = ParamKind.Toggle, Display = ParamDisplay.Items, Default = 0f, Items = SwitchItems },
-        new() { Id = ParamId.Mode, HostName = "Mode", HostLabel = "Plate/FV", HostShortLabel = "mode", Title = "Engine", ShortTitle = "Engine", Group = ParamGroup.Main, Kind = ParamKind.Choice, Display = ParamDisplay.Items, Default = 0f, Items = ["Plate", "Freeverb"] },
-        new() { Id = ParamId.Bass, HostName = "Bass", HostLabel = "BassMul", HostShortLabel = "bass", Title = "Bass", ShortTitle = "Bass", Group = ParamGroup.Damping, Display = ParamDisplay.BassMultiplier, Default = 0.50f },
-        new() { Id = ParamId.ModDepth, HostName = "ModDepth", HostLabel = "Depth", HostShortLabel = "mdep", Title = "Mod Depth", ShortTitle = "Depth", Group = ParamGroup.Mod, Display = ParamDisplay.ModDepth, Default = 0.20f },
-        new() { Id = ParamId.ModRate, HostName = "ModRate", HostLabel = "Rate", HostShortLabel = "mrat", Title = "Mod Rate", ShortTitle = "Rate", Group = ParamGroup.Mod, Display = ParamDisplay.ModRate, Default = 0.50f },
-        new() { Id = ParamId.HighCut, HostName = "HighCut", HostLabel = "HiCut", HostShortLabel = "hcut", Title = "High Cut", ShortTitle = "HiCut", Group = ParamGroup.Eq, Display = ParamDisplay.HighCut, Default = 1.00f },
-        new() { Id = ParamId.LowCut, HostName = "LowCut", HostLabel = "LoCut", HostShortLabel = "lcut", Title = "Low Cut", ShortTitle = "LoCut", Group = ParamGroup.Eq, Display = ParamDisplay.LowCut, Default = 0.00f },
-        new() { Id = ParamId.Diffusion, HostName = "Diffuse", HostLabel = "Amount", HostShortLabel = "diff", Title = "Diffusion", ShortTitle = "Diffuse", Group = ParamGroup.Shape, Display = ParamDisplay.Percent, Default = 0.75f },
-        new() { Id = ParamId.ModShape, HostName = "ModShape", HostLabel = "Sin/Drft", HostShortLabel = "lfo", Title = "LFO Shape", ShortTitle = "LFO", Group = ParamGroup.Mod, Kind = ParamKind.Choice, Display = ParamDisplay.Items, Default = 0f, Items = ["Sine", "Drift"] },
+        new() { Id = ParamId.Mix, HostName = "Mix", Title = "Mix", ShortTitle = "Mix", Group = ParamGroup.Main, Display = ParamDisplay.Percent, Default = 0.30f },
+        new() { Id = ParamId.Size, HostName = "Size", Title = "Decay", ShortTitle = "Decay", Group = ParamGroup.Main, Display = ParamDisplay.Percent, Default = 0.50f },
+        new() { Id = ParamId.Damping, HostName = "Damping", Title = "Damping", ShortTitle = "Damping", Group = ParamGroup.Damping, Display = ParamDisplay.Percent, Default = 0.50f },
+        new() { Id = ParamId.Width, HostName = "Width", Title = "Width", ShortTitle = "Width", Group = ParamGroup.Shape, Display = ParamDisplay.Percent, Default = 1.00f },
+        new() { Id = ParamId.PreDelay, HostName = "PreDelay", Title = "Pre-Delay", ShortTitle = "PreDly", Group = ParamGroup.Main, Display = ParamDisplay.Milliseconds, Max = 200f, Default = 10f },
+        new() { Id = ParamId.Freeze, HostName = "Freeze", Title = "Freeze", ShortTitle = "Freeze", Group = ParamGroup.Main, Kind = ParamKind.Toggle, Display = ParamDisplay.Items, Default = 0f, Items = SwitchItems },
+        new() { Id = ParamId.Mode, HostName = "Mode", Title = "Engine", ShortTitle = "Engine", Group = ParamGroup.Main, Kind = ParamKind.Choice, Display = ParamDisplay.Items, Default = 0f, Items = ["Plate", "Freeverb"], HostItems = ["Plate", "Freevrb"] },
+        new() { Id = ParamId.Bass, HostName = "Bass", Title = "Bass", ShortTitle = "Bass", Group = ParamGroup.Damping, Display = ParamDisplay.BassMultiplier, Default = 0.50f },
+        new() { Id = ParamId.ModDepth, HostName = "ModDepth", Title = "Mod Depth", ShortTitle = "Depth", Group = ParamGroup.Mod, Display = ParamDisplay.ModDepth, Default = 0.20f },
+        new() { Id = ParamId.ModRate, HostName = "ModRate", Title = "Mod Rate", ShortTitle = "Rate", Group = ParamGroup.Mod, Display = ParamDisplay.ModRate, Default = 0.50f },
+        new() { Id = ParamId.HighCut, HostName = "HighCut", Title = "High Cut", ShortTitle = "HiCut", Group = ParamGroup.Eq, Display = ParamDisplay.HighCut, Default = 1.00f },
+        new() { Id = ParamId.LowCut, HostName = "LowCut", Title = "Low Cut", ShortTitle = "LoCut", Group = ParamGroup.Eq, Display = ParamDisplay.LowCut, Default = 0.00f },
+        new() { Id = ParamId.Diffusion, HostName = "Diffuse", Title = "Diffusion", ShortTitle = "Diffuse", Group = ParamGroup.Shape, Display = ParamDisplay.Percent, Default = 0.75f },
+        new() { Id = ParamId.ModShape, HostName = "ModShape", Title = "LFO Shape", ShortTitle = "LFO", Group = ParamGroup.Mod, Kind = ParamKind.Choice, Display = ParamDisplay.Items, Default = 0f, Items = ["Sine", "Drift"] },
     ];
 
     public static int Count => All.Count;

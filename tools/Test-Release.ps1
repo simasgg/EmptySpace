@@ -1,13 +1,17 @@
 <#
 .SYNOPSIS
-    Tries the step of build-release.ps1 that depends on something outside the build, with what can go
-    wrong there, in a temporary folder and in a few seconds.
+    Tries the steps of build-release.ps1 that can go wrong without a word, with what they are there
+    for, in a temporary folder and in a few seconds.
 
 .DESCRIPTION
     Downloads:  a server on this machine breaks off, sends something unsigned, or sends a file that
                 carries Microsoft's signature; only the last one gets the prerequisite's name, and a
                 damaged file from an earlier run is not used. With -Iscc, a valid signature that is
                 not Microsoft's is refused too.
+    Code:       a managed file that was not compiled ahead of time is found among others, and named.
+                Needs the .NET 10 runtime under Program Files, as the plugins do.
+    Zips:       a portable zip, packed as in a release, holds the plugin in its folder, the licences in
+                that, the text about the prerequisites beside it, and no debug symbols.
 
     Runs under Windows PowerShell 5.1, whose Invoke-WebRequest takes a broken connection for the end of
     the file. Exit code 1 when something did not do what it should.
@@ -124,9 +128,56 @@ function Test-Downloads
     }
 }
 
+function Test-ManagedCode
+{
+    $folder = (New-Item -ItemType Directory -Path (Join-Path $work 'plugin\inner') -Force).FullName
+    $runtime = Get-ChildItem (Join-Path $env:ProgramFiles 'dotnet\shared\Microsoft.NETCore.App\10.*\System.Linq.dll') | Select-Object -Last 1
+    $samples = [ordered]@{
+        (Join-Path $env:WINDIR 'System32\where.exe') = 'nothing'
+        $runtime.FullName                            = 'machine code'
+        [PSObject].Assembly.Location                 = 'IL'
+    }
+    foreach ($sample in $samples.Keys)
+    {
+        Write-Result ((Get-ManagedCode $sample) -eq $samples[$sample]) "$(Split-Path $sample -Leaf) has $($samples[$sample])"
+        Copy-Item $sample $folder
+    }
+    Set-Content (Join-Path $folder 'notes.txt') 'no program'
+    Set-Content (Join-Path $folder 'MZ.txt') ('MZ' + ' ' * 1000)
+    Assert-Precompiled (Split-Path $folder)
+    Write-Result $true 'a folder without anything to compile passes, with a file of Microsoft''s in it'
+
+    Add-Type -TypeDefinition 'public class Forgotten { }' -OutputAssembly (Join-Path $folder 'Forgotten.dll')
+    Assert-Throws 'a file that was forgotten stops the release' 'targets\): Forgotten\.dll$' { Assert-Precompiled (Split-Path $folder) }
+}
+
+function Test-Zips
+{
+    $plugin = Join-Path $work 'bundle'
+    New-Item -ItemType Directory -Path (Join-Path $plugin 'Contents') -Force | Out-Null
+    Set-Content (Join-Path $plugin 'Contents\EmptySpace.dll') 'the plugin'
+    Set-Content (Join-Path $plugin 'Contents\EmptySpace.pdb') 'its symbols'
+    $texts = (Get-ChildItem (Join-Path $PSScriptRoot '..\installer\licenses')).Name
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    foreach ($format in 'VST3', 'VST2')
+    {
+        $folder, $licenses = if ($format -eq 'VST3') { 'EmptySpace.vst3', 'Contents/Resources/Licenses' } else { 'EmptySpace', 'Licenses' }
+        $expected = @('READ ME FIRST.txt', "$folder/Contents/EmptySpace.dll") + ($texts | ForEach-Object { "$folder/$licenses/$_" })
+        $path = Join-Path $work "$format.zip"
+        New-PortableZip $path $format $plugin
+        $zip = [IO.Compression.ZipFile]::OpenRead($path)
+        $files = $zip.Entries | Where-Object { $_.Name } | ForEach-Object { $_.FullName.Replace('\', '/') }
+        $zip.Dispose()
+        $wrong = Compare-Object $expected $files | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+        Write-Result (-not $wrong) "the $format zip holds the plugin in $folder with $($texts.Count) licences, and the text beside it $($wrong -join ', ')"
+    }
+}
+
 try
 {
     Test-Downloads
+    Test-ManagedCode
+    Test-Zips
 }
 finally
 {

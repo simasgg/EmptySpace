@@ -10,9 +10,11 @@ namespace EmptySpace.Vst3;
 /// JSON document keyed by <see cref="ParamId"/> name, with plain values:
 /// <c>{ "format": "EmptySpace", "version": 1, "parameters": { "Mix": 0.3, … }, "bypass": false }</c>.
 /// Keys rather than positions, because parameters are appended release after release: a key a state
-/// lacks takes its default, a key this version does not know is ignored, and unreadable data changes
-/// nothing. (NPlug's own default is a raw dump of every value in registration order, read back with
-/// <c>ReadExactly</c>, so the first appended parameter would break every older project.) The
+/// lacks takes its default, and a key this version does not know is ignored. A key never changes its
+/// meaning, so a newer version's state is loaded as well, as far as this one knows it. A byte order mark
+/// in front and anything behind the document do no harm. Whatever cannot be read as a whole is refused
+/// and changes nothing. (NPlug's own default is a raw dump of every value in registration order, read back
+/// with <c>ReadExactly</c>, so the first appended parameter would break every older project.) The
 /// processor saves and restores it; the controller reads the processor's state into the values it
 /// displays.
 /// </summary>
@@ -20,6 +22,8 @@ internal static class PluginState
 {
     public const string Format = "EmptySpace";
     public const int Version = 1;
+
+    private static ReadOnlySpan<byte> ByteOrderMark => [0xEF, 0xBB, 0xBF];
 
     public static byte[] Save(EmptySpaceModel model)
     {
@@ -41,35 +45,53 @@ internal static class PluginState
         return buffer.WrittenSpan.ToArray();
     }
 
-    /// <summary>Applies a saved state to <paramref name="model"/>; false — and nothing changed — when the data is not one.</summary>
-    public static bool Load(Stream stream, EmptySpaceModel model)
+    /// <summary>Applies a saved state to <paramref name="model"/>. One that is none is an invalid argument, which NPlug turns into the host's error code.</summary>
+    public static void Load(Stream stream, EmptySpaceModel model)
     {
         using var buffer = new MemoryStream();
         stream.CopyTo(buffer);
-        if (buffer.Length == 0)
-            return false;
-
+        float[] values;
+        bool bypass;
         try
         {
-            using var document = JsonDocument.Parse(buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("parameters", out var parameters) || parameters.ValueKind != JsonValueKind.Object)
-                return false;
-
-            foreach (var parameter in model.TableParameters)
-            {
-                var info = parameter.Info;
-                var value = parameters.TryGetProperty(info.Id.ToString(), out var stored) && stored.ValueKind == JsonValueKind.Number && stored.TryGetSingle(out var number) && float.IsFinite(number) ? info.Clamp(number) : info.Default;
-                parameter.NormalizedValue = info.ToNormalized(value);
-            }
-
-            model.Bypass.Value = root.TryGetProperty("bypass", out var bypass) && bypass.ValueKind == JsonValueKind.True;
-
-            return true;
+            (values, bypass) = Read(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
         }
-        catch (JsonException)
+        catch (Exception ex)
         {
-            return false;
+            throw new ArgumentException("This is no state of EmptySpace.", nameof(stream), ex);
         }
+
+        foreach (var parameter in model.TableParameters)
+            parameter.NormalizedValue = parameter.Info.ToNormalized(values[parameter.Info.Index]);
+
+        model.Bypass.Value = bypass;
+    }
+
+    /// <summary>The plain values of a state by <see cref="ParamId"/>, and the bypass. It throws at the first thing that is not as it should be.</summary>
+    private static (float[] Values, bool Bypass) Read(ReadOnlySpan<byte> state)
+    {
+        var reader = new Utf8JsonReader(state.StartsWith(ByteOrderMark) ? state[ByteOrderMark.Length..] : state);
+        using var document = JsonDocument.ParseValue(ref reader);
+        var root = document.RootElement;
+        if (root.TryGetProperty("format", out var format) && format.GetString() != Format)
+            throw new JsonException("It belongs to something else.");
+
+        var parameters = root.GetProperty("parameters");
+        var values = ParameterTable.CreateDefaults();
+        var found = false;
+        foreach (var info in ParameterTable.All)
+        {
+            if (!parameters.TryGetProperty(info.Id.ToString(), out var stored))
+                continue;
+
+            var value = stored.GetSingle();
+            values[info.Index] = float.IsFinite(value) ? info.Clamp(value) : throw new JsonException($"{info.Id} is beyond all numbers.");
+            found = true;
+        }
+
+        if (!found)
+            throw new JsonException("It has none of the parameters.");
+
+        return (values, root.TryGetProperty("bypass", out var bypass) && bypass.GetBoolean());
     }
 }

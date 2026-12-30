@@ -1,0 +1,15 @@
+EmptySpace, the VST3 plugin
+
+1. Install Microsoft's .NET 10 Desktop Runtime (x64), if this computer does not have it.
+   Without it the plugin does not load.
+
+   https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe
+
+2. Copy the folder EmptySpace.vst3 to
+
+   C:\Program Files\Common Files\VST3
+
+3. Let your host search for plugins again.
+
+To remove EmptySpace, delete the folder. The installer does all of this by itself:
+https://github.com/simasgg/EmptySpace/releases

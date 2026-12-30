@@ -28,11 +28,11 @@ internal sealed class EmptySpaceModel : AudioProcessorModel
         }
 
         TableParameters = parameters;
-        Bypass = AddParameter(new AudioBoolParameter("Bypass", id: PluginIdentity.BypassId, flags: AudioParameterFlags.CanAutomate | AudioParameterFlags.IsBypass));
+        Bypass = AddParameter(new BypassParameter());
     }
 
     /// <summary>Indexed by <see cref="ParamId"/>.</summary>
     public IReadOnlyList<EmptySpaceParameter> TableParameters { get; }
 
-    public AudioBoolParameter Bypass { get; }
+    public BypassParameter Bypass { get; }
 }

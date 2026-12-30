@@ -36,7 +36,7 @@
 #define AppUrl        "https://github.com/simasgg/EmptySpace"
 
 #ifndef AppVersion
-  #define AppVersion  "1.3.0"
+  #define AppVersion  "1.4.0"
 #endif
 #ifndef Vst3Bundle
   #define Vst3Bundle  "..\EmptySpace.Vst3\bin\x64\Release\net10.0-windows\deploy\EmptySpace.vst3"
