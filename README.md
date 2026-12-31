@@ -62,14 +62,18 @@ needed. To remove the plugin: **Settings** → **Apps** → **EmptySpace** → *
 
 ## The controls
 
-Fourteen parameters, all host-automatable. The editor polls them every 33 ms, so automation drawn in
-the host moves the knobs live, and every knob gesture is reported back to the host as one touch so
-automation records. A VST3 host lists them by the panel's words (Decay, Pre-Delay, Engine, High
-Cut, LFO Shape …); the VST2 keeps the names below, so 1.1 automation lanes are untouched. VST2 has
-room for seven letters, so a host shows `PreDelay` as *PreDela*. Both formats show the host the
-panel's readouts and take typed values, with or without the unit: *30 %*, *0.05 s*, *4.5 kHz*, *Off*.
-The host's bypass button works in both formats, as a click-free crossfade; the VST3 lists it as a
-**Bypass** parameter.
+Fourteen parameters, all host-automatable. The editor looks at them 30 times a second, so automation
+drawn in the host moves the knobs live, and every drag and every turn of the wheel is reported back to
+the host as one touch, so automation records. A VST3 host lists them by the panel's words (Decay,
+Pre-Delay, Engine, High Cut, LFO Shape …); the VST2 keeps the names below, so 1.1 automation lanes are
+untouched. VST2 has room for seven letters, so a host shows `PreDelay` as *PreDela*. Both formats show
+the host the panel's readouts and take typed values, with or without the unit: *30 %*, *0.05 s*,
+*4.5 kHz*, *Off*. The host's bypass button works in both formats, as a click-free crossfade; the VST3
+lists it as a **Bypass** parameter.
+
+**With the mouse:** drag a knob up or down, or turn the wheel over it; hold **Shift** for fine steps;
+double-click for the default. The keyboard stays with the host, so Space starts and stops the song after
+a click on the panel, too.
 
 ### Main
 
@@ -124,9 +128,10 @@ ignores them.
 ### PRESET
 
 The name field at the top opens the six factory voicings; the ◀ ▶ arrows step through them with
-wrap. Presets are a **UI macro with no hidden state**: picking one writes all fourteen values through
+wrap. Presets are a **UI macro with no hidden state**: picking one writes the values that differ through
 the normal parameter path, so the host records it as automation and the glide machinery absorbs the
-jump. The displayed name is *derived* from the live values each tick — tweak any knob and it reads
+jump. The VST3 reports them as one step, for hosts that take several edits back with a single undo. The
+displayed name is *derived* from the live values each tick — tweak any knob and it reads
 **Custom**; reload a project and it re-labels itself correctly.
 
 | Preset | Decay | Pre-delay | High cut | Character |

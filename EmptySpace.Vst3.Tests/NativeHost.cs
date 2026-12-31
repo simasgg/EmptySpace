@@ -42,12 +42,20 @@ internal abstract unsafe class NativeObject : IDisposable
     protected static T Of<T>(void* pointer)
         where T : NativeObject => (T)GCHandle.FromIntPtr((nint)((void**)pointer)[1]).Target!;
 
+    /// <summary>What the plugin gets when it asks for another interface.</summary>
+    protected virtual NativeObject? Find(Guid interfaceId) => null;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvMemberFunction)])]
     private static int QueryInterface(void* pointer, Guid* interfaceId, void** result)
     {
-        *result = null;
+        var found = Of<NativeObject>(pointer).Find(*interfaceId);
+        *result = found == null ? null : found.Pointer;
+        if (found == null)
+            return NativeInstance.NoInterface;
 
-        return NativeInstance.NoInterface;
+        found.References++;
+
+        return NativeInstance.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvMemberFunction)])]
@@ -129,12 +137,17 @@ internal sealed unsafe class NativeStream : NativeObject
     }
 }
 
-/// <summary>A host's IComponentHandler, which keeps what it is told.</summary>
+/// <summary>A host's IComponentHandler, which keeps what it is told. Not every host has the second one, which knows groups of edits.</summary>
 internal sealed unsafe class NativeHandler : NativeObject
 {
-    public NativeHandler()
+    private static readonly Guid ComponentHandler2 = new("F040B4B3-A360-45EC-ABCD-C045B4D5A2CC");
+
+    private readonly NativeGroups? groups;
+
+    public NativeHandler(bool knowsGroups = false)
         : base(7)
     {
+        groups = knowsGroups ? new NativeGroups(Calls) : null;
         Table[3] = (delegate* unmanaged[MemberFunction]<void*, uint, int>)&BeginEdit;
         Table[4] = (delegate* unmanaged[MemberFunction]<void*, uint, double, int>)&PerformEdit;
         Table[5] = (delegate* unmanaged[MemberFunction]<void*, uint, int>)&EndEdit;
@@ -142,6 +155,8 @@ internal sealed unsafe class NativeHandler : NativeObject
     }
 
     public List<string> Calls { get; } = [];
+
+    protected override NativeObject? Find(Guid interfaceId) => interfaceId == ComponentHandler2 ? groups : null;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvMemberFunction)])]
     private static int BeginEdit(void* pointer, uint id) => Keep(pointer, $"begin {id}");
@@ -158,6 +173,41 @@ internal sealed unsafe class NativeHandler : NativeObject
     private static int Keep(void* pointer, string call)
     {
         Of<NativeHandler>(pointer).Calls.Add(call);
+
+        return NativeInstance.Ok;
+    }
+}
+
+/// <summary>A host's IComponentHandler2: the start and the end of a group. The memory stays, because NPlug keeps its reference.</summary>
+internal sealed unsafe class NativeGroups : NativeObject
+{
+    private readonly List<string> calls;
+
+    public NativeGroups(List<string> calls)
+        : base(7)
+    {
+        this.calls = calls;
+        Table[3] = (delegate* unmanaged[MemberFunction]<void*, byte, int>)&SetDirty;
+        Table[4] = (delegate* unmanaged[MemberFunction]<void*, byte*, int>)&RequestOpenEditor;
+        Table[5] = (delegate* unmanaged[MemberFunction]<void*, int>)&StartGroupEdit;
+        Table[6] = (delegate* unmanaged[MemberFunction]<void*, int>)&FinishGroupEdit;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvMemberFunction)])]
+    private static int SetDirty(void* pointer, byte state) => Keep(pointer, $"dirty {state}");
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvMemberFunction)])]
+    private static int RequestOpenEditor(void* pointer, byte* name) => Keep(pointer, "open editor");
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvMemberFunction)])]
+    private static int StartGroupEdit(void* pointer) => Keep(pointer, "start group");
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvMemberFunction)])]
+    private static int FinishGroupEdit(void* pointer) => Keep(pointer, "finish group");
+
+    private static int Keep(void* pointer, string call)
+    {
+        Of<NativeGroups>(pointer).calls.Add(call);
 
         return NativeInstance.Ok;
     }

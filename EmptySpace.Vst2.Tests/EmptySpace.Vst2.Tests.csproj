@@ -39,11 +39,16 @@
 
   <ItemGroup>
     <ProjectReference Include="..\EmptySpace.Dsp\EmptySpace.Dsp.csproj" />
+    <ProjectReference Include="..\EmptySpace.Ui\EmptySpace.Ui.csproj" />
     <ProjectReference Include="..\EmptySpace.Vst2\EmptySpace.Vst2.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="..\EmptySpace.Tests\BrokenCore.cs" Link="BrokenCore.cs" />
+    <Compile Include="..\EmptySpace.Vst3.Tests\EditLog.cs" Link="EditLog.cs" />
+    <Compile Include="..\EmptySpace.Vst3.Tests\Hand.cs" Link="Hand.cs" />
+    <Compile Include="..\EmptySpace.Vst3.Tests\HostWindow.cs" Link="HostWindow.cs" />
+    <Compile Include="..\EmptySpace.Vst3.Tests\RandomHand.cs" Link="RandomHand.cs" />
     <Compile Include="..\EmptySpace.Vst3.Tests\Sta.cs" Link="Sta.cs" />
   </ItemGroup>
 

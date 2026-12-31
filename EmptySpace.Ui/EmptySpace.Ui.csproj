@@ -23,6 +23,7 @@
     <InternalsVisibleTo Include="EmptySpace.Plugin" />
     <InternalsVisibleTo Include="EmptySpace" />
     <InternalsVisibleTo Include="EmptySpace.EditorPreview" />
+    <InternalsVisibleTo Include="EmptySpace.Vst2.Tests" />
     <InternalsVisibleTo Include="EmptySpace.Vst3.Tests" />
   </ItemGroup>
 

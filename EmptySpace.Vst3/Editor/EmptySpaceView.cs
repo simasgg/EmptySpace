@@ -7,11 +7,12 @@ namespace EmptySpace.Vst3.Editor;
 /// The VST3 editor view the controller creates each time the host opens the editor:
 /// <see cref="PluginEditorHost"/> embeds the shared panel in the host's window, and this answers the
 /// plug-view calls. The size is fixed (954×430 — the panel does not scale), so a host's resize
-/// request is pinned back to it and a content scale factor is declined; keys and the wheel go to the
-/// panel through its own window, not through the host. A panel that cannot be opened is an exception, which NPlug
-/// makes an error code of. The view is disposed with the host's last reference to it.
+/// request is pinned back to it and a content scale factor is declined; the wheel comes to the panel
+/// through its own window, not through the host, and the keys are the host's. A panel that cannot be
+/// opened is an exception, which NPlug makes an error code of. The view is disposed with the host's last
+/// reference to it.
 /// </summary>
-internal sealed class EmptySpaceView(EmptySpaceController controller) : PluginEditorHost(new EditorParameters(controller), FormatLabel), IAudioPluginView, IDisposable
+internal sealed class EmptySpaceView(EmptySpaceController controller) : PluginEditorHost(new EditorParameters(controller), FormatLabel, controller.PanelMemory), IAudioPluginView, IDisposable
 {
     private const string FormatLabel = "EmptySpace VST3";
 

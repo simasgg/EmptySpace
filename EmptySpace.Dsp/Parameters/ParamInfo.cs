@@ -97,7 +97,7 @@ public sealed class ParamInfo
     public string Format(float value) => Display switch
     {
         ParamDisplay.Percent => FormattableString.Invariant($"{value * 100f:0.0} %"),
-        ParamDisplay.Milliseconds => FormatInteger(value, " ms"),
+        ParamDisplay.Milliseconds => value < 100f ? FormattableString.Invariant($"{value:0.#} ms") : FormatInteger(value, " ms"),
         ParamDisplay.BassMultiplier => FormattableString.Invariant($"{DspHelper.BassMultiplier(value):0.00} X"),
         ParamDisplay.ModDepth => FormattableString.Invariant($"{DspHelper.ModDepthMs(value):0.00} ms"),
         ParamDisplay.ModRate => FormattableString.Invariant($"{DspHelper.ModRateHz(value):0.00} Hz"),

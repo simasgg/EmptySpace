@@ -6,13 +6,13 @@ namespace EmptySpace.Ui;
 /// A segmented pill selector: a dim small-caps caption followed by an outlined pill split into one
 /// segment per choice (the parameter's <see cref="ParamInfo.Items"/>), the active one filled and its
 /// text knocked out in the panel colour. Clicking a segment selects it outright (rather than cycling),
-/// so a two-state control like FREEZE reads as a switch; double-click resets to the first choice.
-/// With <paramref name="emphasizeOn"/> the non-zero state fills in the brighter latch colour, so an
-/// engaged FREEZE — which mutes the input and holds the tail indefinitely — is unmistakable.
+/// so a two-state control like FREEZE reads as a switch, and a double-click stays on the segment it is
+/// made on. With <paramref name="emphasizeOn"/> the non-zero state fills in the brighter latch colour, so
+/// an engaged FREEZE — which mutes the input and holds the tail indefinitely — is unmistakable.
 ///
-/// Only the painted ink is clickable: the caption and every segment label are measured once on the
-/// first paint and cached, both to keep blank panel inert and to keep repaints free of text-layout
-/// calls.
+/// Only a segment that is not chosen yet takes a click; the caption and blank panel do nothing. The
+/// caption and every segment label are measured once on the first paint and cached, which also keeps
+/// repaints free of text-layout calls.
 /// </summary>
 internal sealed class BarSelectorWidget(string caption, IEditorParameters parameters, ParamId id, RectangleF bounds, bool emphasizeOn = false) : Widget(caption, parameters, id, bounds)
 {
@@ -38,17 +38,14 @@ internal sealed class BarSelectorWidget(string caption, IEditorParameters parame
 
     public override RectangleF HitBounds => captionWidth < 0f ? Bounds : itemBounds;
 
-    public override void OnPress(PointF point)
-    {
-        if (captionWidth < 0f || !pillRect.Contains(point))
-            return;
+    public override bool WantsPress(PointF point) => captionWidth >= 0f && pillRect.Contains(point) && SegmentAt(point) != Index;
 
-        var segment = (int)MathF.Floor((point.X - pillRect.Left) / segmentWidth);
+    public override void OnPress(PointF point) => SetRaw(SegmentAt(point));
 
-        SetRaw(Math.Clamp(segment, 0, Names.Count - 1));
-    }
+    /// <summary>A second click on a segment is one more click on it, and no way back to the first choice.</summary>
+    public override void OnReset() { }
 
-    public override void OnReset() => SetRaw(0f);
+    public RectangleF SegmentBounds(int index) => new(pillRect.Left + index * segmentWidth, pillRect.Top, segmentWidth, pillRect.Height);
 
     public override bool Animate(long nowMs)
     {
@@ -89,12 +86,12 @@ internal sealed class BarSelectorWidget(string caption, IEditorParameters parame
 
         for (var i = 0; i < Names.Count; i++)
         {
-            var segment = new RectangleF(pillRect.Left + i * segmentWidth, pillRect.Top, segmentWidth, pillRect.Height);
-
             var covered = MathF.Abs(markerPosition - i) < 0.5f;
-            EditorDraw.DrawCentered(g, theme, Names[i], theme.BarFont, covered ? theme.PanelBrush : theme.TextDimBrush, segment);
+            EditorDraw.DrawCentered(g, theme, Names[i], theme.BarFont, covered ? theme.PanelBrush : theme.TextDimBrush, SegmentBounds(i));
         }
     }
+
+    private int SegmentAt(PointF point) => Math.Clamp((int)MathF.Floor((point.X - pillRect.Left) / segmentWidth), 0, Names.Count - 1);
 
     private static float Ease(float t) => t * t * (3f - 2f * t);
 

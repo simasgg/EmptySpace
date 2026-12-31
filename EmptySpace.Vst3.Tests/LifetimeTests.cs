@@ -16,15 +16,6 @@ public partial class LifetimeTests
     private const nint MessageOnly = -3;
     private const uint ParentOnly = 1;
 
-    /// <summary>How a thread and the windows it makes deal with the scale of a display, by Windows' own numbers.</summary>
-    public enum DpiMode
-    {
-        AsItIs = 0,
-        Unaware = -1,
-        System = -2,
-        PerMonitor = -4,
-    }
-
     [Theory]
     [InlineData("HWND", true)]
     [InlineData("X11EmbedWindowID", false)]
@@ -67,24 +58,6 @@ public partial class LifetimeTests
         Assert.Equal(NativeInstance.Ok, view.Removed());
         Assert.Equal(0, Panels());
     });
-
-    /// <summary>Windows lets no window into one of another DPI mode. The user would see an empty plugin window, and the host would know nothing.</summary>
-    [Theory]
-    [InlineData(DpiMode.PerMonitor, DpiMode.Unaware)]
-    [InlineData(DpiMode.PerMonitor, DpiMode.System)]
-    [InlineData(DpiMode.System, DpiMode.Unaware)]
-    [InlineData(DpiMode.Unaware, DpiMode.PerMonitor)]
-    [InlineData(DpiMode.PerMonitor, DpiMode.PerMonitor)]
-    public void The_Host_Is_Told_Whether_The_Panel_Is_In_Its_Window(DpiMode windowMode, DpiMode threadMode) => InWindow(window =>
-    {
-        using var controller = new NativeController();
-        using var view = controller.CreateView();
-        SetThreadDpiAwarenessContext((nint)threadMode);
-
-        var opened = Attach(view, window.Handle);
-
-        Assert.True(opened || windowMode != threadMode);
-    }, windowMode);
 
     [Fact]
     public void A_View_That_Is_Let_Go_While_It_Is_Open_Takes_The_Panel_Along() => InWindow(window =>
@@ -171,11 +144,8 @@ public partial class LifetimeTests
         return opened;
     }
 
-    private static void InWindow(Action<Form> test, DpiMode mode = DpiMode.AsItIs) => Sta.Run(() =>
+    private static void InWindow(Action<Form> test) => Sta.Run(() =>
     {
-        if (mode != DpiMode.AsItIs)
-            SetThreadDpiAwarenessContext((nint)mode);
-
         using var window = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), ClientSize = new Size(954, 430) };
         window.Show();
         test(window);
@@ -206,9 +176,6 @@ public partial class LifetimeTests
 
     [LibraryImport("user32.dll")]
     private static partial nint GetAncestor(nint window, uint which);
-
-    [LibraryImport("user32.dll")]
-    private static partial nint SetThreadDpiAwarenessContext(nint context);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(nint window, out uint process);

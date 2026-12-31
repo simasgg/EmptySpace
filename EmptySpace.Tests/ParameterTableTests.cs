@@ -87,6 +87,18 @@ public class ParameterTableTests
         }
     }
 
+    /// <summary>A pixel is a millisecond, and with Shift a quarter of one: without the digit the knob would turn and nothing would happen.</summary>
+    [Theory]
+    [InlineData(10f, "10 ms")]
+    [InlineData(10.25f, "10.3 ms")]
+    [InlineData(10.5f, "10.5 ms")]
+    [InlineData(0.25f, "0.3 ms")]
+    [InlineData(99.75f, "99.8 ms")]
+    [InlineData(99.96f, "100 ms")]
+    [InlineData(123.4f, "123 ms")]
+    [InlineData(200f, "200 ms")]
+    public void The_Pre_Delay_Shows_A_Part_Of_A_Millisecond_Where_There_Is_One(float value, string shown) => Assert.Equal(shown, Get(ParamId.PreDelay).Format(value));
+
     [Fact]
     public void Readouts_Are_The_1_1_Editor_Strings()
     {

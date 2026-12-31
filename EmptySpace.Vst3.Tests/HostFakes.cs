@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using EmptySpace.Tests;
 using NPlug;
 using NPlug.Backend;
 
@@ -8,9 +9,11 @@ namespace EmptySpace.Vst3.Tests;
 /// <summary>A host's component handler that records what the controller tells it.</summary>
 internal sealed class RecordingHandler : IAudioControllerHandler
 {
-    public List<string> Calls { get; } = [];
+    public EditLog Log { get; } = new();
 
-    public List<(int Id, double Value)> Performed { get; } = [];
+    public List<string> Calls => Log.Calls;
+
+    public List<(int Id, double Value)> Performed => Log.Performed;
 
     public bool IsAdvancedEditSupported => true;
 
@@ -22,15 +25,11 @@ internal sealed class RecordingHandler : IAudioControllerHandler
 
     public bool IsUnitAndProgramListSupported => false;
 
-    public void BeginEdit(AudioParameterId id) => Calls.Add($"begin {id.Value}");
+    public void BeginEdit(AudioParameterId id) => Log.Begin(id.Value);
 
-    public void PerformEdit(AudioParameterId id, double valueNormalized)
-    {
-        Calls.Add($"perform {id.Value}");
-        Performed.Add((id.Value, valueNormalized));
-    }
+    public void PerformEdit(AudioParameterId id, double valueNormalized) => Log.Perform(id.Value, valueNormalized);
 
-    public void EndEdit(AudioParameterId id) => Calls.Add($"end {id.Value}");
+    public void EndEdit(AudioParameterId id) => Log.End(id.Value);
 
     public void RestartComponent(AudioRestartFlags flags) => Calls.Add($"restart {flags}");
 
@@ -42,13 +41,9 @@ internal sealed class RecordingHandler : IAudioControllerHandler
     {
     }
 
-    public void StartGroupEdit()
-    {
-    }
+    public void StartGroupEdit() => Log.StartGroup();
 
-    public void FinishGroupEdit()
-    {
-    }
+    public void FinishGroupEdit() => Log.FinishGroup();
 
     public IAudioContextMenu CreateContextMenu(IAudioPluginView plugView, AudioParameterId paramID) => throw new NotSupportedException();
 

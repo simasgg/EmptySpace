@@ -60,13 +60,14 @@ internal abstract class Widget(string name, IEditorParameters parameters, ParamI
 
     protected abstract void OnPaint(Graphics g, EditorTheme theme);
 
+    /// <summary>Whether a press here does anything. One that does not is no edit.</summary>
+    public virtual bool WantsPress(PointF point) => true;
+
     public virtual void OnPress(PointF point) { }
 
     public virtual void OnDrag(float deltaY, bool fine) { }
 
     public virtual void OnReset() => SetRaw(Info.Default);
-
-    public virtual void OnWheel(int detents, bool fine) { }
 
     protected void SetPosition(float position)
     {

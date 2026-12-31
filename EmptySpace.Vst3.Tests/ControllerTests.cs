@@ -11,8 +11,8 @@ namespace EmptySpace.Vst3.Tests;
 /// <summary>
 /// The controller as a host sees it: it shows the defaults, a panel gesture reaches the host as one
 /// touch (begin, performs, end), a one-off change is a complete edit of its own, a preset picked on
-/// the panel is one edit per parameter, values the host set are never sent back, the processor's
-/// state becomes the values the host displays, and the editor opens inside a host window.
+/// the panel is one group, values the host set are never sent back, the processor's state becomes the
+/// values the host displays, and the editor opens inside a host window.
 /// </summary>
 public class ControllerTests
 {
@@ -70,25 +70,65 @@ public class ControllerTests
         Assert.Equal(50f, parameters.Get(ParamId.PreDelay), 3);
     }
 
-    [Fact]
-    public void A_Preset_Picked_On_The_Panel_Is_One_Edit_Per_Parameter()
+    /// <summary>From the mouse to the functions of a host's handler. What does not change is not sent.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_Preset_Picked_On_The_Panel_Is_One_Group_To_A_Host_That_Knows_Groups(bool knowsGroups) => HostWindow.Run(window =>
     {
-        var (controller, handler) = Open();
-        var parameters = new EditorParameters(controller);
-        var strip = new RectangleF(310f, 16f, 330f, 26f);
-        var bar = new PresetBarWidget(parameters, strip);
-
-        Assert.True(bar.OnPress(new PointF(strip.Left + 50f, strip.Top + 13f), 1));   // open the list
-        Assert.True(bar.OnPress(new PointF(330f, 44f + 4f + 22f + 11f), 1));          // the second row
+        using var host = new NativeHandler(knowsGroups);
+        using var controller = new NativeController();
+        controller.SetHandler(host);
+        using var view = controller.CreateView();
+        Assert.Equal(NativeInstance.Ok, view.Attached(window.Handle, "HWND"));
+        var hand = new Hand(window);
+        var bar = window.Panel.PresetBar!;
+        hand.On(bar.NameBounds).Click();
+        hand.On(bar.RowBounds(1)).Click();
 
         var cathedral = ReverbPresets.All[1];
-        Assert.Equal(ParameterTable.Count, handler.Calls.Count(call => call.StartsWith("begin ")));
-        Assert.Equal(ParameterTable.Count, handler.Calls.Count(call => call.StartsWith("end ")));
-        foreach (var info in ParameterTable.All)
-            Assert.Equal(cathedral.ValueOf(info.Id), parameters.Get(info.Id), 5);
+        List<string> expected = [];
+        foreach (var info in ParameterTable.All.Where(info => cathedral.ValueOf(info.Id) != info.Default))
+        {
+            var value = (double)info.ToNormalized(cathedral.ValueOf(info.Id));
+            expected.AddRange([$"begin {Id(info.Id)}", FormattableString.Invariant($"perform {Id(info.Id)} {value}"), $"end {Id(info.Id)}"]);
+            Assert.Equal(value, controller[Id(info.Id)]);
+        }
 
-        Assert.False(bar.Sync());
-    }
+        if (knowsGroups)
+            expected = ["start group", .. expected, "finish group"];
+
+        Assert.Equal(expected, host.Calls);
+        Assert.Equal(NativeInstance.Ok, view.Removed());
+        controller.SetHandler(null);
+    });
+
+    /// <summary>A host asks for a new view each time it opens the editor.</summary>
+    [Fact]
+    public void The_Next_View_Goes_On_From_The_Same_Preset() => HostWindow.Run(window =>
+    {
+        using var controller = new NativeController();
+        OnView((panel, hand) =>
+        {
+            hand.On(panel.PresetBar!.NameBounds).Click();
+            hand.On(panel.PresetBar!.RowBounds(2)).Click();
+            hand.On(ParamId.Mix).Drag(20);
+        });
+        OnView((panel, hand) =>
+        {
+            Assert.Equal("Custom", panel.PresetBar!.Label);
+            hand.On(panel.PresetBar!.NextBounds).Click();
+            Assert.Equal(ReverbPresets.All[3].Name, panel.PresetBar!.Label);
+        });
+
+        void OnView(Action<ReverbEditorControl, Hand> test)
+        {
+            using var view = controller.CreateView();
+            Assert.Equal(NativeInstance.Ok, view.Attached(window.Handle, "HWND"));
+            test(window.Panel, new Hand(window));
+            Assert.Equal(NativeInstance.Ok, view.Removed());
+        }
+    });
 
     [Fact]
     public void Values_The_Host_Set_Are_Not_Sent_Back()

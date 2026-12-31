@@ -5,7 +5,7 @@
        from here or from the built assemblies, so this is the one place a release bump happens. The
        informational version stays the bare number, without the SDK's "+commit" suffix. -->
   <PropertyGroup>
-    <Version>1.4.0</Version>
+    <Version>1.5.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 

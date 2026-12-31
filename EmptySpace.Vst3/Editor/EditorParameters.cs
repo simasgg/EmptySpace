@@ -8,7 +8,8 @@ namespace EmptySpace.Vst3.Editor;
 /// (normalized, through the table to plain); an edit sets it inside NPlug's begin/end-edit bracket,
 /// whose value change the controller sends to the host as a perform. A <see cref="Set"/> outside a
 /// gesture is bracketed on its own, so every change reaches the host as a complete edit. Without a
-/// component handler (no host connected yet) the value still updates, unannounced.
+/// component handler (no host connected yet) the value still updates, unannounced. A preset's edits
+/// are a group to a host that takes one (<c>IComponentHandler2</c>), and a single step in its undo.
 /// </summary>
 internal sealed class EditorParameters(EmptySpaceController controller) : IEditorParameters
 {
@@ -43,5 +44,17 @@ internal sealed class EditorParameters(EmptySpaceController controller) : IEdito
         var parameter = controller.Parameter(id);
         if (controller.HasHandler && controller.IsEditingParameter(parameter))
             controller.EndEditParameter(parameter);
+    }
+
+    public void BeginGroup()
+    {
+        if (controller.HasHandler)
+            controller.BeginGroupEditParameters();
+    }
+
+    public void EndGroup()
+    {
+        if (controller.HasHandler)
+            controller.EndGroupEditParameters();
     }
 }

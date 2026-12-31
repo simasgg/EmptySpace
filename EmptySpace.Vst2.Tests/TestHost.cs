@@ -1,4 +1,5 @@
 using System.Reflection;
+using EmptySpace.Dsp.Parameters;
 using EmptySpace.Dsp.Shared;
 using EmptySpace.Tests;
 using Jacobi.Vst.Core;
@@ -12,7 +13,7 @@ namespace EmptySpace.Vst2.Tests;
 /// A host that opens the plugin through <see cref="PluginCommandStub"/>, as VST.NET's native bridge does, plays it by
 /// its opcodes and keeps what the plugin tells it about its parameters.
 /// </summary>
-internal sealed class TestHost : IVstHostCommands20
+internal sealed class TestHost : IVstHostCommands20, IPanelHost
 {
     public const int Block = 512;
 
@@ -47,11 +48,18 @@ internal sealed class TestHost : IVstHostCommands20
     /// <summary>What the host answers when the plugin begins an edit. Many answer 0, also those that act on it.</summary>
     public bool AnswersEdits { get; init; } = true;
 
-    /// <summary>What the plugin told the host about its parameters, in order: "begin 4", "perform 4", "end 4".</summary>
-    public List<string> Edits { get; } = [];
+    /// <summary>What the plugin told the host about its parameters, by VST2 index.</summary>
+    public EditLog Log { get; } = new();
 
-    /// <summary>The value of each "perform", in the same order.</summary>
-    public List<float> Performed { get; } = [];
+    public float this[ParamId id]
+    {
+        get => Commands.GetParameter((int)id);
+        set => Commands.SetParameter((int)id, value);
+    }
+
+    bool IPanelHost.Open(nint window) => Commands.EditorOpen(window);
+
+    void IPanelHost.Close() => Commands.EditorClose();
 
     /// <summary>
     /// Plays one block and returns what the plugin wrote. Its output starts out full of what a host may have left
@@ -85,22 +93,18 @@ internal sealed class TestHost : IVstHostCommands20
         return (outLeft, outRight);
     }
 
-    public void SetParameterAutomated(int index, float value)
-    {
-        Edits.Add($"perform {index}");
-        Performed.Add(value);
-    }
+    public void SetParameterAutomated(int index, float value) => Log.Perform(index, value);
 
     public bool BeginEdit(int index)
     {
-        Edits.Add($"begin {index}");
+        Log.Begin(index);
 
         return AnswersEdits;
     }
 
     public bool EndEdit(int index)
     {
-        Edits.Add($"end {index}");
+        Log.End(index);
 
         return AnswersEdits;
     }

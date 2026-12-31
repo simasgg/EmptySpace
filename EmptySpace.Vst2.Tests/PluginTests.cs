@@ -137,7 +137,7 @@ public class PluginTests
         foreach (var info in ParameterTable.All)
             host.Commands.SetParameter(info.Index, info.Kind == ParamKind.Continuous ? 0.6f : 1f);
 
-        Assert.Empty(host.Edits);
+        Assert.Empty(host.Log.Calls);
     }
 
     [Theory]

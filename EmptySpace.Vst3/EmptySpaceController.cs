@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using EmptySpace.Dsp.Parameters;
+using EmptySpace.Ui;
 using EmptySpace.Vst3.Editor;
 using EmptySpace.Vst3.Parameters;
 using NPlug;
@@ -27,6 +28,9 @@ internal sealed class EmptySpaceController : AudioController<EmptySpaceModel>, I
     private bool restoring;
 
     internal bool HasHandler => Handler is not null;
+
+    /// <summary>For the views, of which the host asks for a new one each time.</summary>
+    internal PanelMemory PanelMemory { get; } = new();
 
     internal EmptySpaceParameter Parameter(ParamId id) => Model.TableParameters[(int)id];
 

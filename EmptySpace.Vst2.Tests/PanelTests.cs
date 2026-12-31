@@ -1,6 +1,7 @@
-using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using EmptySpace.Dsp.Parameters;
+using EmptySpace.Dsp.Shared;
+using EmptySpace.Tests;
 
 namespace EmptySpace.Vst2.Tests;
 
@@ -9,264 +10,114 @@ namespace EmptySpace.Vst2.Tests;
 /// </summary>
 public partial class PanelTests
 {
-    private const int MouseMove = 0x0200;
-    private const int LeftDown = 0x0201;
-    private const int LeftUp = 0x0202;
-    private const int LeftDownAgain = 0x0203;
-    private const int LeftButton = 1;
-    private const int ShiftKey = 0x10;
-    private const int Child = 5;
-    private const int Attempts = 20;
-
-    // Every mouse button (3 is Ctrl+Break), and Shift.
-    private static readonly int[] WatchedKeys = [LeftButton, 2, 4, 5, 6, ShiftKey];
-
     private static readonly Size PanelSize = new(954, 430);
 
-    /// <summary>
-    /// Far outside the desktop, and a place of this process's own: Windows Forms raises a double-click only in the window
-    /// that is on top there, which would be another run's if two shared a place.
-    /// </summary>
-    private static readonly Point Place = new(-4000 - Environment.ProcessId / 4 % 28 * 1000, -4000 - Environment.ProcessId / 112 % 40 * 500);
-
-    /// <summary>Takes no focus from whoever works on the machine.</summary>
-    private sealed class HostWindow : Form
+    /// <summary>Opens the plugin's panel in a window of the host's and closes it after the test.</summary>
+    private static void OnPanel(Action<TestHost, HostWindow, Hand> test, bool answersEdits = true) => HostWindow.Run(window =>
     {
-        public HostWindow()
-        {
-            FormBorderStyle = FormBorderStyle.None;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.Manual;
-            Location = Place;
-            ClientSize = PanelSize;
-        }
+        var host = new TestHost { AnswersEdits = answersEdits };
+        Assert.True(host.Commands.EditorOpen(window.Handle));
+        var hand = new Hand(window);
 
-        protected override bool ShowWithoutActivation => true;
+        test(host, window, hand);
+        host.Commands.EditorClose();
 
-        /// <summary>The window the plugin put into this one, or 0.</summary>
-        public nint Panel => GetWindow(Handle, Child);
-    }
-
-    /// <summary>Somebody clicked or pressed Shift at this machine while a message was on its way.</summary>
-    private sealed class DisturbedException : Exception;
-
-    /// <summary>Runs a test on a thread like a host's UI thread, with a window of the host's on the screen; once more if it was disturbed.</summary>
-    private static void OnUiThread(Action<TestHost, HostWindow> test, bool answersEdits = true)
-    {
-        var failure = Run(test, answersEdits);
-        for (var i = 1; i < Attempts && failure?.SourceException is DisturbedException; i++)
-            failure = Run(test, answersEdits);
-
-        failure?.Throw();
-    }
-
-    private static ExceptionDispatchInfo? Run(Action<TestHost, HostWindow> test, bool answersEdits)
-    {
-        ExceptionDispatchInfo? failure = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                using var window = new HostWindow();
-                window.Show();
-                test(new TestHost { AnswersEdits = answersEdits }, window);
-            }
-            catch (Exception ex)
-            {
-                failure = ExceptionDispatchInfo.Capture(ex);
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-
-        return failure;
-    }
-
-    /// <summary>A hand on the mouse, and on Shift. Every message tells what is held at that moment.</summary>
-    private sealed class Hand(nint panel, Point at)
-    {
-        private bool holds;
-
-        public bool Shift { get; set; }
-
-        public void Press()
-        {
-            holds = true;
-            Send(LeftDown);
-        }
-
-        /// <summary>The second press of a double-click, at the place of the first: Windows sends another message for it.</summary>
-        public void PressAgain(Point place)
-        {
-            at = place;
-            holds = true;
-            Send(LeftDownAgain);
-        }
-
-        /// <summary>Pixel by pixel; a negative way goes down.</summary>
-        public void MoveUp(int pixels)
-        {
-            for (var i = 0; i < Math.Abs(pixels); i++)
-            {
-                at.Y -= Math.Sign(pixels);
-                Send(MouseMove);
-            }
-        }
-
-        public void MoveRight(int pixels)
-        {
-            for (var i = 0; i < pixels; i++)
-            {
-                at.X++;
-                Send(MouseMove);
-            }
-        }
-
-        public void Release()
-        {
-            holds = false;
-            Send(LeftUp);
-        }
-
-        public void Drag(int pixelsUp)
-        {
-            Press();
-            MoveUp(pixelsUp);
-            Release();
-        }
-
-        /// <summary>Two presses so close together in time and place that Windows calls it a double-click.</summary>
-        public void DragTwice(int pixelsUp, int thenPixelsUp)
-        {
-            var place = at;
-            Drag(pixelsUp);
-            PressAgain(place);
-            MoveUp(thenPixelsUp);
-            Release();
-        }
-
-        private void Send(int message)
-        {
-            // Windows Forms takes the held buttons and keys from the thread's keyboard state, not from the message. What is
-            // really pressed or let go at this machine gets into that state too: hence it is set before every message, and
-            // looked at again after it.
-            var keys = new byte[256];
-            keys[LeftButton] = (byte)(holds ? 0x80 : 0);
-            keys[ShiftKey] = (byte)(Shift ? 0x80 : 0);
-            SetKeyboardState(keys);
-            SendMessage(panel, message, holds ? LeftButton : 0, (at.Y << 16) | at.X);
-            if (WatchedKeys.Any(key => GetKeyState(key) < 0 != keys[key] >= 0x80))
-                throw new DisturbedException();
-        }
-    }
+        Assert.Null(hand.Fault);
+        Assert.Empty(host.Log.Faults);
+        Assert.True(host.Log.IsClosed);
+    });
 
     [Fact]
-    public void The_Panel_Opens_In_The_Hosts_Window_As_Often_As_Asked() => OnUiThread((host, window) =>
+    public void The_Panel_Opens_In_The_Hosts_Window_As_Often_As_Asked() => HostWindow.Run(window =>
     {
+        var host = new TestHost();
         Assert.True(host.Commands.EditorGetRect(out var bounds));
         Assert.Equal(new Rectangle(Point.Empty, PanelSize), bounds);
 
         for (var i = 0; i < 3; i++)
         {
             Assert.True(host.Commands.EditorOpen(window.Handle));
-            Assert.NotEqual(0, window.Panel);
-            Assert.True(GetWindowRect(window.Panel, out var area));
+            Assert.NotEqual(0, window.PanelHandle);
+            Assert.True(GetWindowRect(window.PanelHandle, out var area));
             Assert.Equal(window.RectangleToScreen(bounds), Rectangle.FromLTRB(area.Left, area.Top, area.Right, area.Bottom));
 
             host.Commands.EditorClose();
-            Assert.Equal(0, window.Panel);
+            Assert.Equal(0, window.PanelHandle);
         }
     });
 
-    // The dials' centres; 200 pixels are a dial's whole range.
+    // 200 pixels are a dial's whole range.
     [Theory]
-    [InlineData(ParamId.Size, 102, 203, true)]
-    [InlineData(ParamId.Size, 102, 203, false)]
-    [InlineData(ParamId.PreDelay, 266, 265, true)]
-    [InlineData(ParamId.PreDelay, 266, 265, false)]
-    public void A_Drag_Moves_Its_Own_Parameter_In_One_Touch(ParamId id, int x, int y, bool hostAnswersEdits) => OnUiThread((host, window) =>
+    [InlineData(ParamId.Size, true)]
+    [InlineData(ParamId.Size, false)]
+    [InlineData(ParamId.PreDelay, true)]
+    [InlineData(ParamId.PreDelay, false)]
+    public void A_Drag_Moves_Its_Own_Parameter_In_One_Touch(ParamId id, bool hostAnswersEdits) => OnPanel((host, _, hand) =>
     {
         var before = Values(host);
-        Assert.True(host.Commands.EditorOpen(window.Handle));
 
-        new Hand(window.Panel, new Point(x, y)).Drag(50);
-        host.Commands.EditorClose();
+        hand.On(id).Drag(50);
 
         // The host hears every step as it keeps the parameter, from 0 to 1, and an end, whatever it said to the begin.
-        var index = (int)id;
-        Assert.Equal([$"begin {index}", .. Enumerable.Repeat($"perform {index}", 50), $"end {index}"], host.Edits);
+        Assert.Equal(EditLog.Edit((int)id, 50), host.Log.Calls);
         for (var i = 0; i < 50; i++)
-            Assert.Equal(before[index] + (i + 1) / 200f, host.Performed[i], 4);
+            Assert.Equal(before[(int)id] + (i + 1) / 200f, host.Log.Performed[i].Value, 1e-4);
 
-        before[index] = host.Performed[^1];
+        before[(int)id] = (float)host.Log.Performed[^1].Value;
         Assert.Equal(before, Values(host));
     }, hostAnswersEdits);
 
     [Fact]
-    public void A_Drag_Past_The_End_Of_The_Range_Sends_Nothing_More() => OnUiThread((host, window) =>
+    public void A_Drag_Past_The_End_Of_The_Range_Sends_Nothing_More() => OnPanel((host, _, hand) =>
     {
-        const int size = (int)ParamId.Size;
-        Assert.True(host.Commands.EditorOpen(window.Handle));
+        hand.On(ParamId.Size).Drag(130);
 
-        new Hand(window.Panel, new Point(102, 203)).Drag(130);
-        host.Commands.EditorClose();
-
-        Assert.Equal([$"begin {size}", .. Enumerable.Repeat($"perform {size}", 100), $"end {size}"], host.Edits);
-        Assert.Equal(1f, host.Performed[^1]);
+        Assert.Equal(EditLog.Edit((int)ParamId.Size, 100), host.Log.Calls);
+        Assert.Equal(1.0, host.Log.Performed[^1].Value);
     });
 
     [Theory]
-    [InlineData(ParamId.Size, 102, 203)]
-    [InlineData(ParamId.PreDelay, 266, 265)]
-    public void Shift_Changes_The_Speed_Of_A_Drag_And_Not_The_Way_It_Has_Come(ParamId id, int x, int y) => OnUiThread((host, window) =>
+    [InlineData(ParamId.Size)]
+    [InlineData(ParamId.PreDelay)]
+    public void Shift_Changes_The_Speed_Of_A_Drag_And_Not_The_Way_It_Has_Come(ParamId id) => OnPanel((host, _, hand) =>
     {
-        var value = host.Commands.GetParameter((int)id);
-        Assert.True(host.Commands.EditorOpen(window.Handle));
-        var hand = new Hand(window.Panel, new Point(x, y));
+        var value = host[id];
 
-        hand.Press();
+        hand.On(id).Press();
         hand.MoveUp(60);
         hand.Shift = true;
         hand.MoveUp(20);
         hand.Shift = false;
         hand.MoveUp(10);
         hand.Release();
-        host.Commands.EditorClose();
 
         // Half a percent for each pixel, a quarter of that with Shift.
         float[] steps = [.. Enumerable.Repeat(1 / 200f, 60), .. Enumerable.Repeat(1 / 800f, 20), .. Enumerable.Repeat(1 / 200f, 10)];
-        Assert.Equal(steps.Length, host.Performed.Count);
+        Assert.Equal(steps.Length, host.Log.Performed.Count);
         for (var i = 0; i < steps.Length; i++)
         {
             value += steps[i];
-            Assert.Equal(value, host.Performed[i], 1e-5f);
+            Assert.Equal(value, host.Log.Performed[i].Value, 1e-5);
         }
     });
 
     [Fact]
-    public void Every_Drag_Starts_Afresh() => OnUiThread((host, window) =>
+    public void Every_Drag_Starts_Afresh() => OnPanel((host, _, hand) =>
     {
-        Assert.True(host.Commands.EditorOpen(window.Handle));
-        var hand = new Hand(window.Panel, new Point(102, 203));
-
-        hand.Press();
+        hand.On(ParamId.Size).Press();
         hand.MoveUp(20);
         hand.Shift = true;
         hand.MoveUp(20);
         hand.Release();
-        Assert.Equal(0.625f, Decay(), 1e-5f);
+        Assert.Equal(0.625f, host[ParamId.Size], 1e-5f);
 
         hand.Shift = false;
         hand.Drag(-20);
-        Assert.Equal(0.525f, Decay(), 1e-5f);
+        Assert.Equal(0.525f, host[ParamId.Size], 1e-5f);
 
         hand.Shift = true;
         hand.Drag(-20);
-        Assert.Equal(0.5f, Decay(), 1e-5f);
-        host.Commands.EditorClose();
-
-        float Decay() => host.Commands.GetParameter((int)ParamId.Size);
+        Assert.Equal(0.5f, host[ParamId.Size], 1e-5f);
     });
 
     [Theory]
@@ -274,100 +125,105 @@ public partial class PanelTests
     [InlineData(5, 0)]
     [InlineData(0, 5)]
     [InlineData(1, 2)]
-    public void Two_Quick_Drags_Are_No_Double_Click(int first, int second) => OnUiThread((host, window) =>
+    public void Two_Quick_Drags_Are_No_Double_Click(int first, int second) => OnPanel((host, _, hand) =>
     {
-        Assert.True(host.Commands.EditorOpen(window.Handle));
+        hand.On(ParamId.Size).DragTwice(first, second);
 
-        new Hand(window.Panel, new Point(102, 203)).DragTwice(first, second);
-        host.Commands.EditorClose();
-
-        Assert.Equal(0.5f + (first + second) / 200f, host.Commands.GetParameter((int)ParamId.Size), 4);
+        Assert.Equal(0.5f + (first + second) / 200f, host[ParamId.Size], 1e-4f);
     });
 
     [Fact]
-    public void A_Quick_Drag_That_Ends_On_Another_Knob_Leaves_That_One_Alone() => OnUiThread((host, window) =>
+    public void A_Quick_Drag_That_Ends_On_Another_Knob_Leaves_That_One_Alone() => OnPanel((host, _, hand) =>
     {
-        const int mix = (int)ParamId.Mix, preDelay = (int)ParamId.PreDelay;
-        host.Commands.SetParameter(preDelay, 0.9f);
-        Assert.True(host.Commands.EditorOpen(window.Handle));
+        host[ParamId.PreDelay] = 0.9f;
 
-        new Hand(window.Panel, new Point(266, 145)).DragTwice(0, -120);
-        host.Commands.EditorClose();
+        hand.On(ParamId.Mix).DragTwice(0, hand.PlaceOf(ParamId.Mix).Y - hand.PlaceOf(ParamId.PreDelay).Y);
 
-        Assert.Equal(0f, host.Commands.GetParameter(mix), 4);
-        Assert.Equal(0.9f, host.Commands.GetParameter(preDelay));
-        Assert.DoesNotContain($"begin {preDelay}", host.Edits);
+        Assert.Equal(0f, host[ParamId.Mix], 1e-4f);
+        Assert.Equal(0.9f, host[ParamId.PreDelay]);
+        Assert.DoesNotContain($"begin {(int)ParamId.PreDelay}", host.Log.Calls);
     });
 
     [Fact]
-    public void A_Double_Click_That_Slips_Onto_The_Next_Knob_Resets_The_One_Pressed() => OnUiThread((host, window) =>
+    public void A_Double_Click_That_Slips_Onto_The_Next_Knob_Resets_The_One_Pressed() => OnPanel((host, _, hand) =>
     {
-        const int damping = (int)ParamId.Damping, diffusion = (int)ParamId.Diffusion;
-        host.Commands.SetParameter(damping, 0.9f);
-        host.Commands.SetParameter(diffusion, 0.9f);
-        Assert.True(host.Commands.EditorOpen(window.Handle));
+        host[ParamId.Damping] = 0.9f;
+        host[ParamId.Diffusion] = 0.9f;
 
-        var place = new Point(418, 160);
-        var hand = new Hand(window.Panel, place);
-        hand.Drag(0);
-        hand.PressAgain(place);
-        hand.MoveRight(150);
+        hand.On(ParamId.Damping).Click();
+        hand.PressAgain();
+        hand.MoveRight(hand.PlaceOf(ParamId.Diffusion).X - hand.PlaceOf(ParamId.Damping).X);
         hand.Release();
-        host.Commands.EditorClose();
 
-        Assert.Equal(0.5f, host.Commands.GetParameter(damping));
-        Assert.Equal(0.9f, host.Commands.GetParameter(diffusion));
-        Assert.DoesNotContain($"begin {diffusion}", host.Edits);
+        Assert.Equal(0.5f, host[ParamId.Damping]);
+        Assert.Equal(0.9f, host[ParamId.Diffusion]);
+        Assert.DoesNotContain($"begin {(int)ParamId.Diffusion}", host.Log.Calls);
     });
 
     [Theory]
     [InlineData(0, 0)]
     [InlineData(1, 0)]
     [InlineData(1, -1)]
-    public void A_Double_Click_Resets_Also_From_A_Shaky_Hand(int first, int second) => OnUiThread((host, window) =>
+    public void A_Double_Click_Resets_Also_From_A_Shaky_Hand(int first, int second) => OnPanel((host, _, hand) =>
     {
         const int size = (int)ParamId.Size;
-        host.Commands.SetParameter(size, 0.9f);
-        Assert.True(host.Commands.EditorOpen(window.Handle));
+        host[ParamId.Size] = 0.9f;
 
-        new Hand(window.Panel, new Point(102, 203)).DragTwice(first, second);
-        host.Commands.EditorClose();
+        hand.On(ParamId.Size).DragTwice(first, second);
 
-        Assert.Equal(0.5f, host.Commands.GetParameter(size));
-        Assert.Equal(2, host.Edits.Count(edit => edit == $"begin {size}"));
-        Assert.Equal(2, host.Edits.Count(edit => edit == $"end {size}"));
+        Assert.Equal(0.5f, host[ParamId.Size]);
+        Assert.Equal(2, host.Log.Calls.Count(call => call == $"begin {size}"));
+        Assert.Equal(2, host.Log.Calls.Count(call => call == $"end {size}"));
     });
 
     [Fact]
-    public void A_Value_That_Is_No_Number_Shows_As_The_Default() => OnUiThread((host, window) =>
+    public void A_Value_That_Is_No_Number_Shows_As_The_Default() => HostWindow.Run(window =>
     {
         const int size = (int)ParamId.Size;
+        var host = new TestHost();
         host.Parameters[size].Value = float.NaN;   // the commands let none through
         Assert.True(host.Commands.EditorOpen(window.Handle));
 
-        new Hand(window.Panel, new Point(102, 203)).Drag(50);
+        new Hand(window).On(ParamId.Size).Drag(50);
         host.Commands.EditorClose();
 
         Assert.Equal(0.75f, host.Commands.GetParameter(size), 4);
     });
 
+    /// <summary>VST2 has no word for a group of edits. The panel remembers the preset while it is closed.</summary>
+    [Fact]
+    public void A_Preset_Is_An_Edit_For_Each_Value_That_Changes() => OnPanel((host, window, hand) =>
+    {
+        var hall = ReverbPresets.All[2];
+        hand.On(window.Panel.PresetBar!.NameBounds).Click();
+        hand.On(window.Panel.PresetBar!.RowBounds(2)).Click();
+
+        var changes = ParameterTable.All.Where(info => hall.ValueOf(info.Id) != info.Default);
+        Assert.Equal(changes.SelectMany(info => EditLog.Edit((int)info.Id)), host.Log.Calls);
+        foreach (var info in ParameterTable.All)
+            Assert.Equal(info.ToNormalized(hall.ValueOf(info.Id)), host[info.Id], 1e-6f);
+
+        hand.On(ParamId.Mix).Drag(20);
+        host.Commands.EditorClose();
+        Assert.True(host.Commands.EditorOpen(window.Handle));
+        new Hand(window).On(window.Panel.PresetBar!.NextBounds).Click();
+        Assert.Equal(ReverbPresets.All[3].Name, window.Panel.PresetBar!.Label);
+    });
+
+    /// <summary>The gestures of a hand that does everything, in a host that does everything (<see cref="RandomHand"/>).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Whatever_Hand_And_Host_Do_The_Edits_Are_In_Order(bool answersEdits)
+    {
+        for (var seed = 0; seed < 10; seed++)
+            RandomHand.Run(seed, 300, () => new TestHost { AnswersEdits = answersEdits });
+    }
+
     private static float[] Values(TestHost host) => [.. Enumerable.Range(0, host.Info.ParameterCount).Select(host.Commands.GetParameter)];
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Edges(int Left, int Top, int Right, int Bottom);
-
-    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static partial nint SendMessage(nint window, int message, nint wParam, nint lParam);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetKeyboardState(byte[] keys);
-
-    [LibraryImport("user32.dll")]
-    private static partial short GetKeyState(int key);
-
-    [LibraryImport("user32.dll")]
-    private static partial nint GetWindow(nint window, int which);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
