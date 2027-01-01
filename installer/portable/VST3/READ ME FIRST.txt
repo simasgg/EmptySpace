@@ -5,7 +5,8 @@ EmptySpace, the VST3 plugin
 
    https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe
 
-2. Copy the folder EmptySpace.vst3 to
+2. Close your host and delete the folder of an older version, if there is one. Then copy the
+   folder EmptySpace.vst3 to
 
    C:\Program Files\Common Files\VST3
 

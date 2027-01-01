@@ -31,9 +31,9 @@ namespace EmptySpace.Ui;
 /// one in a paint it would never paint the panel again.
 ///
 /// Widgets the Freeverb engine ignores carry <see cref="Widget.PlateOnly"/>, which alone drives both
-/// the scrim and the gate — this control holds no list of them. Repaints are clipped to the widget
-/// whose value moved, except when Mode or the LFO shape changes, since those also redraw the
-/// description strip and the scrims.
+/// the scrim and the gate — this control holds no list of them. A repaint is clipped to the widget
+/// whose value moved. The whole panel is painted again when Mode or the LFO shape changes, since those
+/// also redraw the description strip and the scrims, and when the preset list opens or closes.
 /// </summary>
 internal sealed partial class ReverbEditorControl : Control
 {
@@ -604,8 +604,8 @@ internal sealed partial class ReverbEditorControl : Control
     }
 
     /// <summary>
-    /// The panel's version comes from the assembly the csproj's &lt;Version&gt; stamps, so the editor
-    /// cannot print a number that has drifted from the build it ships in.
+    /// The version the panel shows is its assembly's own, which comes from Directory.Build.props, so the
+    /// editor cannot print a number that has drifted from the build it ships in.
     /// </summary>
     private static string ReadVersion()
     {

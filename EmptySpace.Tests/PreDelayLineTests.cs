@@ -144,6 +144,27 @@ public class PreDelayLineTests
         }
     }
 
+    /// <summary>A line that rises by one with every sample comes out as much lower as the tap is behind.</summary>
+    [Theory]
+    [MemberData(nameof(Rates))]
+    public void A_Glide_Takes_As_Long_At_Every_Rate(int sampleRate)
+    {
+        var line = new PreDelayLine();
+        line.SetSampleRate(sampleRate, MaxDelayMs, SmoothTime);
+        var start = sampleRate / 4;
+        for (var i = 0; i < start; i++)
+            line.Process(i);
+
+        var target = sampleRate / 10f;
+        line.SetDelaySamples(target);
+        var last = start + (int)(SmoothTime * sampleRate) - 1;
+        var output = 0f;
+        for (var i = start; i <= last; i++)
+            output = line.Process(i);
+
+        Assert.Equal(1.0 - Math.Exp(-1.0), (last - output) / target, 2e-3);
+    }
+
     /// <summary>Between two samples, the tap would be the mean of both: a low-pass on everything the reverb gets.</summary>
     [Theory]
     [MemberData(nameof(Rates))]

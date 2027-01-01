@@ -12,7 +12,7 @@ namespace EmptySpace.Vst3.Tests;
 /// </summary>
 public class ValidatorTests(ITestOutputHelper output)
 {
-    [Fact]
+    [PlainPathFact]
     public void The_Steinberg_Validator_Passes()
     {
         var log = new StringWriter(new StringBuilder());
@@ -26,5 +26,18 @@ public class ValidatorTests(ITestOutputHelper output)
         Assert.True(passed, "the validator reported failures; see the test output");
         Assert.Contains("0 tests failed", report);
         Assert.Contains("EmptySpace", report);
+    }
+
+    /// <summary>
+    /// The validator gets the path of its proxy in the letters of the Windows code page and reads them in two ways, so below
+    /// a folder with other letters than ASCII's it finds nothing. That says nothing about the plugin, which hosts load from there.
+    /// </summary>
+    private sealed class PlainPathFactAttribute : FactAttribute
+    {
+        public PlainPathFactAttribute()
+        {
+            if (!Ascii.IsValid(AppContext.BaseDirectory))
+                Skip = $"Steinberg's validator cannot read the letters in this path: {AppContext.BaseDirectory}";
+        }
     }
 }

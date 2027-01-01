@@ -1,0 +1,3 @@
+# Text is LF everywhere, whatever a computer's own Git settings say.
+* text=auto eol=lf
+*.png binary

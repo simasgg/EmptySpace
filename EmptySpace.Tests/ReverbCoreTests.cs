@@ -198,7 +198,7 @@ public class ReverbCoreTests
         get
         {
             var data = new TheoryData<ReverbMode, int>();
-            foreach (var rate in new[] { 44100, 48000, 88200, 96000, 192000 })
+            foreach (var rate in new[] { 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000 })
             {
                 data.Add(ReverbMode.Plate, rate);
                 data.Add(ReverbMode.Freeverb, rate);

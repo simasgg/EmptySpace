@@ -4,9 +4,10 @@ using EmptySpace.Dsp.Shared;
 namespace EmptySpace.Dsp.Freeverb;
 
 /// <summary>
-/// Schroeder all-pass filter used for diffusion - it smears the comb outputs into a smooth,
-/// echo-free tail without colouring the magnitude response. Classic Freeverb hard-wires the
-/// feedback at 0.5; here the engine drives it from the Diffusion control (0.5 at the default).
+/// Freeverb's all-pass filter, used for diffusion: it smears the comb outputs into a smooth, echo-free tail. In spite of
+/// its name it colours the sound (at the default, one lifts parts of it by up to 4.4 dB, the four in a row by up to 17.7),
+/// and that belongs to Freeverb's sound. Classic Freeverb hard-wires the feedback at 0.5; here the engine drives it from the
+/// Diffusion control (0.5 at the default).
 /// </summary>
 internal sealed class AllpassFilter
 {

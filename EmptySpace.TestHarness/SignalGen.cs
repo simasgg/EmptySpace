@@ -2,41 +2,32 @@ namespace EmptySpace.TestHarness;
 
 internal static class SignalGen
 {
+    private const int SampleRate = 44100;
+
     /// <summary>
-    /// A short dry test signal that makes a reverb tail easy to hear and measure: three impulses
-    /// (clicks) plus a decaying 440 Hz tone burst over ~2 seconds, identical on both channels.
+    /// Two seconds of dry sound that make a reverb tail easy to hear and to measure: a click on both sides, one on the left, one
+    /// on the right, and a short tone, a third higher on the right. A fault that mixes up the sides shows.
     /// </summary>
-    public static WavFile TestSignal(int sampleRate, double seconds = 2.0)
+    public static WavFile TestSignal()
     {
-        var n = (int)(sampleRate * seconds);
-        var l = new float[n];
-        var r = new float[n];
+        var left = new float[2 * SampleRate];
+        var right = new float[2 * SampleRate];
+        left[At(0.10)] = 0.8f;
+        right[At(0.10)] = 0.8f;
+        left[At(0.55)] = 0.8f;
+        right[At(1.05)] = 0.8f;
 
-        foreach (var t in new[] { 0.10, 0.55, 1.05 })
+        var start = At(1.35);
+        var length = At(0.20);
+        for (var i = 0; i < length; i++)
         {
-            var idx = (int)(t * sampleRate);
-            if (idx < n)
-            {
-                l[idx] = 0.8f;
-                r[idx] = 0.8f;
-            }
+            var level = 0.6f * MathF.Exp(-3f * i / length);
+            left[start + i] = level * MathF.Sin(2f * MathF.PI * 440f * i / SampleRate);
+            right[start + i] = level * MathF.Sin(2f * MathF.PI * 550f * i / SampleRate);
         }
 
-        var start = (int)(1.35 * sampleRate);
-        var burst = (int)(0.20 * sampleRate);
-        for (var i = 0; i < burst && start + i < n; i++)
-        {
-            var env = MathF.Exp(-3f * i / burst);
-            var s = 0.6f * env * MathF.Sin(2f * MathF.PI * 440f * i / sampleRate);
-            l[start + i] += s;
-            r[start + i] += s;
-        }
-
-        return new WavFile
-        {
-            SampleRate = sampleRate,
-            Left = l,
-            Right = r
-        };
+        return new WavFile { SampleRate = SampleRate, Left = left, Right = right };
     }
+
+    private static int At(double seconds) => (int)(seconds * SampleRate);
 }

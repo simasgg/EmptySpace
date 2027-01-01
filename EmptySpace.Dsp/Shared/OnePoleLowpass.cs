@@ -8,7 +8,7 @@ namespace EmptySpace.Dsp.Shared;
 /// signal through unchanged (bright), while smaller values roll more high frequency off (darker).
 /// Coeff = 1 short-circuits to a bit-exact pass-through (float rounding in <c>state + (x − state)</c>
 /// could otherwise perturb the last bit) — that is what makes the high cut's Off position, and a
-/// frozen tank's damping, exactly transparent. The state is denormal-flushed because it sits in
+/// frozen tank's damping, exactly transparent. Below 1 the state is denormal-flushed because it sits in
 /// recirculating / decaying paths.
 /// </summary>
 internal sealed class OnePoleLowpass

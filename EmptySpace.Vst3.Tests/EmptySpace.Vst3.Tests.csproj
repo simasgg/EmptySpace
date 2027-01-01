@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\EmptySpace.Dsp\EmptySpace.Dsp.csproj" />
+    <ProjectReference Include="..\EmptySpace.EditorPreview\EmptySpace.EditorPreview.csproj" />
     <ProjectReference Include="..\EmptySpace.Ui\EmptySpace.Ui.csproj" />
     <ProjectReference Include="..\EmptySpace.Vst3\EmptySpace.Vst3.csproj" />
   </ItemGroup>

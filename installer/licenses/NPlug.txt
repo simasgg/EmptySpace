@@ -26,6 +26,10 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE 
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+[A note by EmptySpace: the rest of NPlug's licence file, unchanged below, quotes an older licence of
+Steinberg's VST 3 SDK. NPlug 0.6.2.380 is made from the SDK's version 3.8, which Steinberg publishes
+under the MIT License: see VST3-SDK.txt.]
+
 This software is also published with the following license:
 
 //----------------------------------------------------------------------------

@@ -3,9 +3,9 @@ using System.Drawing.Drawing2D;
 namespace EmptySpace.Ui;
 
 /// <summary>
-/// One section's accent resources — the arc a knob sweeps, the dot that rides its end, and the rule
-/// across the top of the section card. There are only five hues in the layout, so
-/// <see cref="EditorTheme"/> builds a palette per hue once and everything paints straight from it.
+/// The resources in one section's grey — the arc a knob sweeps, the dot that rides its end, and the rule
+/// across the top of the section card. There are only five of these greys in the layout, so
+/// <see cref="EditorTheme"/> builds a palette for each once and everything paints straight from it.
 /// </summary>
 internal sealed class KnobPalette : IDisposable
 {
@@ -13,15 +13,12 @@ internal sealed class KnobPalette : IDisposable
 
     public const float ArcWidthHeld = 5.4f;
 
-    public KnobPalette(Color hue)
+    public KnobPalette(Color tone)
     {
-        Hue = hue;
-        Arc = Stroke(hue, ArcWidth);
-        ArcHeld = Stroke(hue, ArcWidthHeld);
-        Marker = new SolidBrush(hue);
+        Arc = Stroke(tone, ArcWidth);
+        ArcHeld = Stroke(tone, ArcWidthHeld);
+        Marker = new SolidBrush(tone);
     }
-
-    public Color Hue { get; }
 
     public Pen Arc { get; }
 

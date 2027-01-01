@@ -153,17 +153,27 @@ public class StartTests
     [InlineData(ReverbMode.Freeverb)]
     public void From_The_First_Sample_On_Only_The_Chosen_Engine_Is_Heard(ReverbMode mode)
     {
-        IReverbEngine engine = mode == ReverbMode.Plate ? new PlateReverbEngine() : new FreeverbEngine();
-        engine.Prepare(SampleRate, Block);
-        ReverbPresets.All[1].Apply(engine);
+        ReverbEngine engine = mode == ReverbMode.Plate ? new PlateReverbEngine() : new FreeverbEngine();
+        engine.Prepare(SampleRate);
+        var preset = ReverbPresets.All[1];
         engine.Mix = 1f;
+        engine.Size = preset.Size;
+        engine.Damping = preset.Damping;
         engine.Width = 0.8f;
+        engine.PreDelayMs = preset.PreDelayMs;
+        engine.Bass = preset.Bass;
+        engine.ModDepth = preset.ModDepth;
+        engine.ModRate = preset.ModRate;
+        engine.HighCut = preset.HighCut;
+        engine.LowCut = preset.LowCut;
+        engine.Diffusion = preset.Diffusion;
+        engine.ModDrift = preset.ModDrift;
         engine.Reset();
         float[] left = [.. Left], right = [.. Right];
         engine.Process(left, right, left.Length);
 
         var core = Prepared();
-        Pick(core, ReverbPresets.All[1], mode);
+        Pick(core, preset, mode);
         core.Set(ParamId.Mix, 1f);
         core.Set(ParamId.Width, 0.8f);
 

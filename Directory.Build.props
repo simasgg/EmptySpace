@@ -5,8 +5,18 @@
        from here or from the built assemblies, so this is the one place a release bump happens. The
        informational version stays the bare number, without the SDK's "+commit" suffix. -->
   <PropertyGroup>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Authors>EmptySpace</Authors>
+    <Company>EmptySpace</Company>
+    <Product>EmptySpace</Product>
+    <Copyright>Copyright (C) 2026 EmptySpace</Copyright>
+  </PropertyGroup>
+
+  <!-- A compiled file holds the full path of its symbols. A release names no folder of the machine it was
+       built on. (The compiler wants a comma and an equals sign of a path doubled.) -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <PathMap>$(MSBuildThisFileDirectory.Replace(',', ',,').Replace('=', '=='))=/_/</PathMap>
   </PropertyGroup>
 
 </Project>

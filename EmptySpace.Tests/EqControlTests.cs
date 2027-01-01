@@ -15,10 +15,10 @@ public class EqControlTests
 {
     private const int SampleRate = 44100;
 
-    private static IReverbEngine Make(ReverbMode mode, float mix = 1f, float highCut = 1f, float lowCut = 0f, int sampleRate = SampleRate)
+    private static ReverbEngine Make(ReverbMode mode, float mix = 1f, float highCut = 1f, float lowCut = 0f, int sampleRate = SampleRate)
     {
-        IReverbEngine r = mode == ReverbMode.Freeverb ? new FreeverbEngine() : new PlateReverbEngine();
-        r.Prepare(sampleRate, 512);
+        ReverbEngine r = mode == ReverbMode.Freeverb ? new FreeverbEngine() : new PlateReverbEngine();
+        r.Prepare(sampleRate);
         r.Size = 0.7f;
         r.Damping = 0.4f;
         r.Mix = mix;

@@ -13,7 +13,7 @@ internal sealed class PlateAllpass
     private readonly PlateDelay delay = new();
     public float Gain;
 
-    public void SetSize(int delaySamples, int maxTap) => delay.SetSize(delaySamples, maxTap);
+    public void SetSize(int delaySamples) => delay.SetSize(delaySamples);
 
     public void Clear() => delay.Clear();
 

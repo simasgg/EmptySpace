@@ -17,4 +17,8 @@
     <ProjectReference Include="..\EmptySpace.Ui\EmptySpace.Ui.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="EmptySpace.Vst3.Tests" />
+  </ItemGroup>
+
 </Project>

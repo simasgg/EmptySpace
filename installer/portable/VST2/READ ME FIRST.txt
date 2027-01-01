@@ -9,7 +9,8 @@ EmptySpace, the VST2 plugin
    Visual C++ v14 Redistributable (x64)
    https://aka.ms/vc14/vc_redist.x64.exe
 
-2. Copy the folder EmptySpace to
+2. Close your host and delete the folder of an older version, if there is one. Then copy the
+   folder EmptySpace to
 
    C:\Program Files\Common Files\VST2
 

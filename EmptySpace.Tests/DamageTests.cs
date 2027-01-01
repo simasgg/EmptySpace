@@ -200,7 +200,7 @@ public class DamageTests
                 // Past the core's check of its input, with a pre-delay of 10 ms still to go.
                 var left = new float[Block];
                 left[0] = bad;
-                IReverbEngine engine = mode == ReverbMode.Plate ? Plate(core) : Freeverb(core);
+                ReverbEngine engine = mode == ReverbMode.Plate ? Plate(core) : Freeverb(core);
                 engine.Process(left, new float[Block], Block);
             });
 

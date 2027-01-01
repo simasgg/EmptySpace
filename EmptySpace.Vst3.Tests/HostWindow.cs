@@ -6,8 +6,9 @@ using EmptySpace.Ui;
 namespace EmptySpace.Tests;
 
 /// <summary>
-/// A window of the host's with room for the panel, and a thread like a host's UI thread to run a test on. It stands
-/// far outside the desktop and takes no focus from whoever works on the machine. The VST2's tests use it as well.
+/// A window of the host's with room for the panel, and a thread like a host's UI thread to run a test on (<see cref="Sta"/>).
+/// It stands far outside the desktop and takes no focus: where the tests have no desktop of their own, somebody may be at
+/// work. The VST2's tests use it as well.
 /// </summary>
 internal sealed partial class HostWindow : Form
 {
@@ -71,7 +72,10 @@ internal sealed partial class HostWindow : Form
     /// <summary>How often the wheel has turned this window.</summary>
     public int WheelTurns { get; private set; }
 
-    /// <summary>Whether somebody clicked or pressed Shift at this machine meanwhile: what the test found then says nothing.</summary>
+    /// <summary>
+    /// Whether somebody clicked or pressed Shift at this machine meanwhile: what the test found then says nothing. It cannot
+    /// happen on a desktop of the tests' own.
+    /// </summary>
     public bool WasDisturbed { get; private set; }
 
     public void Disturb() => WasDisturbed = true;
@@ -98,7 +102,7 @@ internal sealed partial class HostWindow : Form
     {
         ExceptionDispatchInfo? failure = null;
         var wasDisturbed = false;
-        var thread = new Thread(() =>
+        Sta.Run(() =>
         {
             Application.ThreadException += (_, e) => failure ??= ExceptionDispatchInfo.Capture(e.Exception);
             if (dpiMode != 0)
@@ -117,9 +121,6 @@ internal sealed partial class HostWindow : Form
 
             wasDisturbed = window.WasDisturbed;
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         disturbed = wasDisturbed;
 
         return failure;

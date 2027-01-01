@@ -265,7 +265,7 @@ public partial class PanelTests
         Assert.Equal(1f, store[id]);
     });
 
-    [Fact]
+    [VisibleFact]
     public void A_Double_Click_Puts_A_Knob_Back_To_Its_Default() => StorePanel.Run((store, _, hand) =>
     {
         foreach (var id in Knobs)
@@ -529,7 +529,7 @@ public partial class PanelTests
     });
 
     /// <summary>With "scroll inactive windows" switched off, Windows sends the wheel to the window that has the keyboard. Its keys are still the host's.</summary>
-    [Fact]
+    [VisibleFact]
     public void Where_The_Panel_Has_To_Take_The_Keyboard_It_Passes_The_Keys_On() => StorePanel.Run((_, window, hand) =>
     {
         window.Panel.TakesFocus = true;

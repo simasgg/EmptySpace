@@ -1,25 +1,25 @@
 using EmptySpace.Dsp.Freeverb;
+using EmptySpace.Dsp.Parameters;
 using EmptySpace.Dsp.Plate;
 using EmptySpace.Dsp.Shared;
 
 namespace EmptySpace.Tests;
 
 /// <summary>
-/// The invariants every <see cref="IReverbEngine"/> must satisfy, run over both engines (Freeverb and
-/// the Dattorro plate) so the Phase 7 upgrade holds the same real-time and correctness guarantees as
-/// v1: finite, decaying, silence-safe, dry-exact at mix 0, stereo, allocation-free, and render-exact
-/// regardless of block size.
+/// The invariants every <see cref="ReverbEngine"/> must satisfy, run over both engines (Freeverb and
+/// the Dattorro plate): it starts on the parameters' defaults, and it is finite, decaying, silence-safe,
+/// dry-exact at mix 0, stereo, allocation-free, and render-exact regardless of block size.
 /// </summary>
 public class EngineInvariantTests
 {
     private const int SampleRate = 44100;
 
-    private static IReverbEngine Create(ReverbMode mode) => mode == ReverbMode.Freeverb ? new FreeverbEngine() : new PlateReverbEngine();
+    private static ReverbEngine Create(ReverbMode mode) => mode == ReverbMode.Freeverb ? new FreeverbEngine() : new PlateReverbEngine();
 
-    private static IReverbEngine Make(ReverbMode mode, float mix = 0.5f, float size = 0.7f, float damping = 0.4f, float bass = 0.5f, float width = 1f, float modDepth = 0.2f, float modRate = 0.5f, bool modDrift = false, float highCut = 1f, float lowCut = 0f, float diffusion = 0.75f, int sampleRate = SampleRate)
+    private static ReverbEngine Make(ReverbMode mode, float mix = 0.5f, float size = 0.7f, float damping = 0.4f, float bass = 0.5f, float width = 1f, float modDepth = 0.2f, float modRate = 0.5f, bool modDrift = false, float highCut = 1f, float lowCut = 0f, float diffusion = 0.75f, int sampleRate = SampleRate)
     {
         var r = Create(mode);
-        r.Prepare(sampleRate, 512);
+        r.Prepare(sampleRate);
         r.Size = size;
         r.Damping = damping;
         r.Bass = bass;
@@ -35,6 +35,25 @@ public class EngineInvariantTests
         r.Reset();
 
         return r;
+    }
+
+    [Theory]
+    [InlineData(ReverbMode.Plate)]
+    [InlineData(ReverbMode.Freeverb)]
+    public void An_Engine_Starts_On_The_Defaults(ReverbMode mode)
+    {
+        ReverbEngine untouched = Create(mode), told = Create(mode);
+        foreach (var info in ParameterTable.All)
+            told.Set(info.Id, info.Default);
+
+        told.Reset();
+        var (left, right) = Impulse(SampleRate);
+        var (toldLeft, toldRight) = Impulse(SampleRate);
+        untouched.Process(left, right, SampleRate);
+        told.Process(toldLeft, toldRight, SampleRate);
+
+        Assert.Equal(toldLeft, left);
+        Assert.Equal(toldRight, right);
     }
 
     private static (float[] left, float[] right) Impulse(int length)
@@ -242,11 +261,11 @@ public class EngineInvariantTests
         var (l1, r1) = Impulse(1000);
         rev.Process(l1, r1, l1.Length);
 
-        rev.Prepare(48000, 512);
+        rev.Prepare(48000);
         var (l2, r2) = Impulse(2000);
         rev.Process(l2, r2, l2.Length);
 
-        for (int i = 0; i < l2.Length; i++)
+        for (var i = 0; i < l2.Length; i++)
         {
             Assert.True(float.IsFinite(l2[i]), $"L[{i}] not finite after SR change");
             Assert.True(float.IsFinite(r2[i]), $"R[{i}] not finite after SR change");
@@ -273,11 +292,9 @@ public class EngineInvariantTests
         rev.Process(l, r, SampleRate / 2, SampleRate / 2);
 
         var maxDelta = 0f;
-        for (var i = SampleRate / 2 + 1; i < SampleRate; i++)
-        {
-            var d = MathF.Abs(l[i] - l[i - 1]);
-            if (d > maxDelta) maxDelta = d;
-        }
+        for (var i = SampleRate / 2; i < SampleRate; i++)
+            maxDelta = MathF.Max(maxDelta, MathF.Abs(l[i] - l[i - 1]));
+
         Assert.True(maxDelta < 0.02f, $"mix change caused a click (maxDelta={maxDelta})");
     }
 

@@ -50,6 +50,7 @@
     <Compile Include="..\EmptySpace.Vst3.Tests\HostWindow.cs" Link="HostWindow.cs" />
     <Compile Include="..\EmptySpace.Vst3.Tests\RandomHand.cs" Link="RandomHand.cs" />
     <Compile Include="..\EmptySpace.Vst3.Tests\Sta.cs" Link="Sta.cs" />
+    <Compile Include="..\EmptySpace.Vst3.Tests\VisibleFactAttribute.cs" Link="VisibleFactAttribute.cs" />
   </ItemGroup>
 
 </Project>

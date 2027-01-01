@@ -39,8 +39,12 @@ public class DenormalTests
 
                     break;
                 case not null when value.GetType() is { IsEnum: false } type && type.Assembly == typeof(ReverbCore).Assembly:
-                    foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-                        Look(field.GetValue(value), $"{name}.{field.Name}");
+                    // One class at a time: a type does not tell of the private fields it inherits.
+                    for (var part = type; part != null; part = part.BaseType)
+                    {
+                        foreach (var field in part.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                            Look(field.GetValue(value), $"{name}.{field.Name}");
+                    }
 
                     break;
             }

@@ -3,7 +3,8 @@
   <!-- After every build the output folder is also laid out as the VST3 bundle a host scans,
        $(OutDir)deploy\EmptySpace.vst3\Contents\x86_64-win\: NPlug's proxy (EmptySpace.vst3), this
        assembly with its runtimeconfig and deps, and every dependency. Debug builds keep the symbols
-       so breakpoints bind when a host loads the bundle. -->
+       so breakpoints bind when a host loads the bundle. A file that is not built any more is deleted:
+       the output folder loses it by itself, the bundle does not. -->
   <Target Name="BuildVst3Bundle" AfterTargets="Build">
     <PropertyGroup>
       <_Vst3BundleBinaryDir>$(OutDir)deploy\$(TargetName).vst3\Contents\x86_64-win\</_Vst3BundleBinaryDir>
@@ -11,7 +12,9 @@
     <ItemGroup>
       <_Vst3BundleFile Include="$(OutDir)**\*" Exclude="$(OutDir)deploy\**" />
       <_Vst3BundleFile Remove="$(OutDir)**\*.pdb" Condition="'$(Configuration)' != 'Debug'" />
+      <_Vst3BundleDropped Include="$(OutDir)deploy\**\*" Exclude="@(_Vst3BundleFile->'$(_Vst3BundleBinaryDir)%(RecursiveDir)%(Filename)%(Extension)')" />
     </ItemGroup>
+    <Delete Files="@(_Vst3BundleDropped)" />
     <Copy SourceFiles="@(_Vst3BundleFile)" DestinationFiles="@(_Vst3BundleFile->'$(_Vst3BundleBinaryDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 

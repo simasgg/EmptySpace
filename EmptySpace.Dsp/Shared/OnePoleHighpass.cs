@@ -13,7 +13,7 @@ namespace EmptySpace.Dsp.Shared;
 /// </summary>
 internal sealed class OnePoleHighpass
 {
-    private const float BypassFade = 0.999f;
+    private const float FadePerSample = 0.999f;
 
     private float state;
 
@@ -26,7 +26,7 @@ internal sealed class OnePoleHighpass
     {
         if (Coeff <= 0f)
         {
-            state = DspHelper.Undenormalize(state * BypassFade);
+            state = DspHelper.Undenormalize(state * FadePerSample);
 
             return input - state;
         }

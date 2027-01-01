@@ -3,13 +3,12 @@ using EmptySpace.Dsp.Parameters;
 namespace EmptySpace.Ui;
 
 /// <summary>
-/// A ring-gauge knob: the value is the length of a coloured arc swept over a dark track, tipped by a
+/// A ring-gauge knob: the value is the length of a light arc swept over a dark track, tipped by a
 /// dot that rides its end — no filled disc, no pointer through the middle. The label sits along the
 /// cell's top edge in dim small caps and the value along the bottom in bright bold, so the cell
 /// rectangle fully describes the layout. Headline knobs (MIX / PREDELAY) take the section title font
 /// for their label. The value reads in the parameter's own format (<see cref="ParamInfo.Format"/>).
-/// Every brush and pen comes from the theme's per-section <see cref="KnobPalette"/>, so a repaint
-/// creates nothing.
+/// Every brush and pen comes from the theme and its per-section <see cref="KnobPalette"/>.
 /// </summary>
 internal sealed class KnobWidget(string name, IEditorParameters parameters, ParamId id, RectangleF bounds, float radius, KnobPalette palette, bool headline = false) : RotaryWidget(name, parameters, id, bounds)
 {

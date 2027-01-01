@@ -1,0 +1,44 @@
+# Builds the repository from a clean clone and tests it. A release is not made here but with build-release.ps1.
+name: Build and test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The machine has newer SDKs, too, and the newest one would build.
+      - name: Choose the .NET 10 SDK
+        run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
+
+      - name: Build
+        run: dotnet build EmptySpace.slnx -c Release --nologo -warnaserror -warnnotaserror:NU1900
+
+      - name: Test
+        timeout-minutes: 10
+        run: dotnet test EmptySpace.slnx -c Release --no-build --nologo
+
+      - name: Load each plugin as a host does
+        timeout-minutes: 5
+        run: tools\Test-PluginLoad.ps1 -Exact -TimeLimit 120
+
+      - name: Load both into one process
+        timeout-minutes: 3
+        run: tools\Test-PluginLoad.ps1 -Exact -SameProcess -TimeLimit 120

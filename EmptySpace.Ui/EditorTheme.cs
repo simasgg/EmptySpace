@@ -7,8 +7,8 @@ namespace EmptySpace.Ui;
 /// carrying a grey rule along their top edge, ring-gauge knobs that show their value as an arc on a
 /// dark track rather than as a filled disc, and segmented pill selectors along the bottom. Sections
 /// separate by lightness instead of colour. Everything here is created once per control and disposed with
-/// it, so a repaint creates no native handles and measures no text (the widgets cache their own
-/// constant string widths on first paint).
+/// it, so a repaint makes no font, brush or pen — only the short-lived paths of the rounded shapes — and
+/// measures no text (the widgets cache their own constant string widths on first paint).
 /// </summary>
 internal sealed class EditorTheme : IDisposable
 {

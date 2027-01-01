@@ -54,6 +54,9 @@ public sealed class ReverbCore
     private readonly PlateReverbEngine plate = new();
     private readonly float[] values = ParameterTable.CreateDefaults();
 
+    // What the engines were given last. No value equals NaN, so the first block hands all of them over.
+    private readonly float[] given = [.. Enumerable.Repeat(float.NaN, ParameterTable.Count)];
+
     private float[] fvL = new float[512], fvR = new float[512];
     private float[] plL = new float[512], plR = new float[512];
     private float[] dryL = new float[512], dryR = new float[512];
@@ -68,13 +71,6 @@ public sealed class ReverbCore
     private float bypassMix;
     private float bypassTarget;
     private float bypassSmoothCoeff = 0.001f;
-
-    private float lastMix = -1f, lastSize = -1f, lastDamping = -1f, lastBass = -1f, lastWidth = -1f, lastPreDelay = -1f;
-    private float lastModDepth = -1f, lastModRate = -1f;
-    private float lastHighCut = -1f, lastLowCut = -1f;
-    private float lastDiffusion = -1f;
-    private bool lastFreeze;
-    private bool lastModDrift;
 
     // The next block is the first one after a preparation or a reset.
     private bool starting = true;
@@ -92,6 +88,9 @@ public sealed class ReverbCore
 
     public float Get(ParamId id) => values[(int)id];
 
+    /// <summary>Whether FREEZE holds the sound now. In an empty reverb it does so only after two seconds of sound.</summary>
+    public bool IsFrozen { get; private set; }
+
     /// <summary>A plain value for the next block. One that is no number is ignored: it would get into the engines' feedback.</summary>
     public void Set(ParamId id, float value)
     {
@@ -105,13 +104,12 @@ public sealed class ReverbCore
         if (!IsSampleRate(sampleRate))
             return;
 
-        freeverb.Prepare(sampleRate, fvL.Length);
-        plate.Prepare(sampleRate, plL.Length);
+        freeverb.Prepare(sampleRate);
+        plate.Prepare(sampleRate);
         modeSmoothCoeff = 1f - MathF.Exp(-1f / (ModeSmoothTimeSeconds * sampleRate));
         bypassSmoothCoeff = 1f - MathF.Exp(-1f / (BypassSmoothTimeSeconds * sampleRate));
         full = Math.Max(1, (int)(FillSeconds * sampleRate));
         heard = 0;
-        lastMix = -1f;
         starting = true;
     }
 
@@ -233,12 +231,12 @@ public sealed class ReverbCore
 
     private void Freeze(bool freeze)
     {
-        if (freeze == lastFreeze)
+        if (freeze == IsFrozen)
             return;
 
         freeverb.Freeze = freeze;
         plate.Freeze = freeze;
-        lastFreeze = freeze;
+        IsFrozen = freeze;
     }
 
     /// <summary>
@@ -275,109 +273,22 @@ public sealed class ReverbCore
 
     private void ApplyParameters()
     {
-        var mix = values[(int)ParamId.Mix];
-        var size = values[(int)ParamId.Size];
-        var damping = values[(int)ParamId.Damping];
-        var bass = values[(int)ParamId.Bass];
-        var width = values[(int)ParamId.Width];
-        var preDelay = values[(int)ParamId.PreDelay];
-        var freeze = ParameterTable.SwitchOn(values[(int)ParamId.Freeze]);
-        var modDepth = values[(int)ParamId.ModDepth];
-        var modRate = values[(int)ParamId.ModRate];
-        var highCut = values[(int)ParamId.HighCut];
-        var lowCut = values[(int)ParamId.LowCut];
-        var diffusion = values[(int)ParamId.Diffusion];
-        var modDrift = ParameterTable.SwitchOn(values[(int)ParamId.ModShape]);
-
-        if (mix != lastMix)
+        for (var i = 0; i < values.Length; i++)
         {
-            freeverb.Mix = mix;
-            plate.Mix = mix;
-            lastMix = mix;
-        }
+            var id = (ParamId)i;
+            if (values[i] == given[i] || id is ParamId.Freeze or ParamId.Mode)
+                continue;
 
-        if (size != lastSize)
-        {
-            freeverb.Size = size;
-            plate.Size = size;
-            lastSize = size;
-        }
-
-        if (damping != lastDamping)
-        {
-            freeverb.Damping = damping;
-            plate.Damping = damping;
-            lastDamping = damping;
-        }
-
-        if (bass != lastBass)
-        {
-            freeverb.Bass = bass;
-            plate.Bass = bass;
-            lastBass = bass;
-        }
-
-        if (width != lastWidth)
-        {
-            freeverb.Width = width;
-            plate.Width = width;
-            lastWidth = width;
-        }
-
-        if (preDelay != lastPreDelay)
-        {
-            freeverb.PreDelayMs = preDelay;
-            plate.PreDelayMs = preDelay;
-            lastPreDelay = preDelay;
+            freeverb.Set(id, values[i]);
+            plate.Set(id, values[i]);
+            given[i] = values[i];
         }
 
         // An empty reverb has nothing to hold yet. Frozen, it would let nothing in and stay silent.
+        var freeze = ParameterTable.SwitchOn(values[(int)ParamId.Freeze]);
         filling = freeze && (heard == 0 || (filling && heard < full));
         Freeze(freeze && !filling);
 
-        if (modDepth != lastModDepth)
-        {
-            freeverb.ModDepth = modDepth;
-            plate.ModDepth = modDepth;
-            lastModDepth = modDepth;
-        }
-
-        if (modRate != lastModRate)
-        {
-            freeverb.ModRate = modRate;
-            plate.ModRate = modRate;
-            lastModRate = modRate;
-        }
-
-        if (highCut != lastHighCut)
-        {
-            freeverb.HighCut = highCut;
-            plate.HighCut = highCut;
-            lastHighCut = highCut;
-        }
-
-        if (lowCut != lastLowCut)
-        {
-            freeverb.LowCut = lowCut;
-            plate.LowCut = lowCut;
-            lastLowCut = lowCut;
-        }
-
-        if (diffusion != lastDiffusion)
-        {
-            freeverb.Diffusion = diffusion;
-            plate.Diffusion = diffusion;
-            lastDiffusion = diffusion;
-        }
-
-        if (modDrift != lastModDrift)
-        {
-            freeverb.ModDrift = modDrift;
-            plate.ModDrift = modDrift;
-            lastModDrift = modDrift;
-        }
-
-        // Mode: 0 = Plate -> crossfade to 1, 1 = Freeverb -> crossfade to 0
         modeMix.Target = ParameterTable.SwitchOn(values[(int)ParamId.Mode]) ? 0f : 1f;
     }
 }

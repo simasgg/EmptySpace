@@ -29,10 +29,6 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <TieredPGO>true</TieredPGO>
 
-    <!-- Product metadata; the version comes from Directory.Build.props and PluginIdentity.Version reads it back for the host. -->
-    <Authors>EmptySpace</Authors>
-    <Company>EmptySpace</Company>
-    <Product>EmptySpace</Product>
     <Description>EmptySpace - a simple algorithmic reverb (VST3 via NPlug).</Description>
   </PropertyGroup>
 

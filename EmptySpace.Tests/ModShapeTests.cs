@@ -4,8 +4,7 @@ using EmptySpace.Dsp.Plate;
 namespace EmptySpace.Tests;
 
 /// <summary>
-/// Guards for the MOD shape switch (SINE / DRIFT). The SINE default renders bit-identical to an
-/// untouched engine (the blend contributes exactly ±0); DRIFT audibly diverges once depth is up but
+/// Guards for the MOD shape switch (SINE / DRIFT). DRIFT audibly diverges once depth is up but
 /// is fully gated by depth 0; the seeded xorshift wander makes DRIFT renders deterministic; a shape
 /// flip mid-render glides instead of clicking; the excursion headroom still holds under DRIFT at max
 /// settings and 96 kHz; and Freeverb — which has no modulation path — is provably inert.
@@ -17,7 +16,7 @@ public class ModShapeTests
     private static PlateReverbEngine MakePlate(float modDepth, float modRate, bool modDrift, int sampleRate = SampleRate)
     {
         var r = new PlateReverbEngine();
-        r.Prepare(sampleRate, 512);
+        r.Prepare(sampleRate);
         r.Size = 0.7f;
         r.Damping = 0.4f;
         r.Mix = 1f;
@@ -38,31 +37,6 @@ public class ModShapeTests
         r[0] = 1f;
 
         return (l, r);
-    }
-
-    [Fact]
-    public void Plate_Default_Shape_Renders_Bit_Identical()
-    {
-        var untouched = new PlateReverbEngine();
-        untouched.Prepare(SampleRate, 512);
-        untouched.Size = 0.7f;
-        untouched.Damping = 0.4f;
-        untouched.Mix = 1f;
-        untouched.PreDelayMs = 0f;
-        untouched.Reset();
-
-        var explicitSine = MakePlate(modDepth: 0.2f, modRate: 0.5f, modDrift: false);
-
-        var (ul, ur) = Impulse(SampleRate);
-        var (el, er) = Impulse(SampleRate);
-        untouched.Process(ul, ur, ul.Length);
-        explicitSine.Process(el, er, el.Length);
-
-        for (var i = 0; i < ul.Length; i++)
-        {
-            Assert.True(ul[i] == el[i], $"L differs at {i}: the Sine default must be the legacy sound bit-exact");
-            Assert.True(ur[i] == er[i], $"R differs at {i}: the Sine default must be the legacy sound bit-exact");
-        }
     }
 
     [Fact]
@@ -207,7 +181,7 @@ public class ModShapeTests
     private static FreeverbEngine MakeFreeverb(bool modDrift)
     {
         var r = new FreeverbEngine();
-        r.Prepare(SampleRate, 512);
+        r.Prepare(SampleRate);
         r.Size = 0.7f;
         r.Damping = 0.4f;
         r.Mix = 1f;

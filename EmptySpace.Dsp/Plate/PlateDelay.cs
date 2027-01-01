@@ -13,12 +13,11 @@ internal sealed class PlateDelay
     private int length;
     private int pos;
 
-    public void SetSize(int delaySamples, int maxTap)
+    public void SetSize(int delaySamples)
     {
-        length = delaySamples < 1 ? 1 : delaySamples;
-        var need = Math.Max(length, maxTap) + 1;
-        if (buffer.Length != need)
-            buffer = new float[need];
+        length = delaySamples;
+        if (buffer.Length != length + 1)
+            buffer = new float[length + 1];
 
         pos = 0;
     }

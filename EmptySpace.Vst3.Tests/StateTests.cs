@@ -7,8 +7,8 @@ namespace EmptySpace.Vst3.Tests;
 /// <summary>
 /// What a host may hand over as a state, through the plugin's own table of functions. One that can be read is loaded
 /// whole, whatever stands around it, from a newer version, or without some of the parameters. Anything else is refused
-/// with an error code and changes nothing. The processor and the controller agree on every one of them. NPlug's second
-/// way in, the raw numbers of a unit, is closed.
+/// with an error code and changes nothing. The processor and the controller agree on every one of them. A state of the
+/// first release comes back as it was. NPlug's second way in, the raw numbers of a unit, is closed.
 /// </summary>
 public class StateTests
 {
@@ -61,6 +61,24 @@ public class StateTests
         { "a comment", Bytes(MixAlone.Replace("{\"Mix\"", "{/*x*/\"Mix\"")) },
         { "NPlug's raw numbers", Raw() },
     };
+
+    /// <summary>Both texts were written by the released 1.2.0: as it starts, and with every value changed.</summary>
+    [Fact]
+    public void What_The_First_Release_Saved_Is_Loaded_And_Saved_Again_As_It_Was()
+    {
+        const string start = """{"format":"EmptySpace","version":1,"parameters":{"Mix":0.3,"Size":0.5,"Damping":0.5,"Width":1,"PreDelay":10,"Freeze":0,"Mode":0,"Bass":0.5,"ModDepth":0.2,"ModRate":0.5,"HighCut":1,"LowCut":0,"Diffusion":0.75,"ModShape":0},"bypass":false}""";
+        const string changed = """{"format":"EmptySpace","version":1,"parameters":{"Mix":0.9,"Size":0.8,"Damping":0.1,"Width":0.2,"PreDelay":120.00001,"Freeze":1,"Mode":1,"Bass":0.9,"ModDepth":0.7,"ModRate":0.85,"HighCut":0.4,"LowCut":0.3,"Diffusion":0.25,"ModShape":1},"bypass":true}""";
+        using var processor = new NativeProcessor();
+        using var controller = new NativeController();
+        Assert.Equal(start, Encoding.UTF8.GetString(processor.GetState()));
+
+        Assert.Equal(NativeInstance.Ok, processor.SetState(Bytes(changed)));
+        Assert.Equal(NativeInstance.Ok, controller.SetComponentState(Bytes(changed)));
+
+        Assert.Equal(changed, Encoding.UTF8.GetString(processor.GetState()));
+        int[] ids = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 1000];
+        Assert.Equal([0.9, 0.8, 0.1, 0.2, 0.6, 1.0, 1.0, 0.9, 0.7, 0.85, 0.4, 0.3, 0.25, 1.0, 1.0], ids.Select(id => Math.Round(controller[id], 5)));
+    }
 
     [Theory]
     [MemberData(nameof(Readable))]

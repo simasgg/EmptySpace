@@ -10,6 +10,7 @@ software, each under its own licence; the full texts are in this folder.
   VST 3 SDK 3.8 (Steinberg)               MIT             VST3 plugin (via NPlug)     VST3-SDK.txt
   VST.NET 2.1.10                          LGPL-2.1-only   VST2 plugin                 VST.NET.txt
   .NET libraries (Microsoft.Extensions.*) MIT             VST2 plugin (via VST.NET)   dotnet.txt
+  .NET's Ijwhost.dll 10.0.8               MIT             VST2 plugin                 dotnet.txt
 
 Installed when missing, by Microsoft's own installers and under their own terms:
 

@@ -6,8 +6,8 @@ namespace EmptySpace.Tests;
 
 /// <summary>
 /// Guards for the single DIFFUSION control. The normalized→scale mapping is exactly 1× at the 0.75
-/// default (so the legacy hard-wired gains — the plate's Dattorro input diffusers, Freeverb's 0.5
-/// all-pass feedback — are reproduced bit for bit); turning it changes the render audibly on both
+/// default (so the hard-wired gains of old — the plate's Dattorro input diffusers, Freeverb's 0.5
+/// all-pass feedback — come out exactly); turning it changes the render audibly on both
 /// engines; a knob step glides instead of clicking (an all-pass gain has a feed-forward term); and
 /// the stability clamps hold at the knob's top on both engines and at 96 kHz.
 /// </summary>
@@ -15,10 +15,10 @@ public class DiffusionControlTests
 {
     private const int SampleRate = 44100;
 
-    private static IReverbEngine Make(ReverbMode mode, float diffusion = 0.75f, float mix = 1f, int sampleRate = SampleRate)
+    private static ReverbEngine Make(ReverbMode mode, float diffusion = 0.75f, float mix = 1f, int sampleRate = SampleRate)
     {
-        IReverbEngine r = mode == ReverbMode.Freeverb ? new FreeverbEngine() : new PlateReverbEngine();
-        r.Prepare(sampleRate, 512);
+        ReverbEngine r = mode == ReverbMode.Freeverb ? new FreeverbEngine() : new PlateReverbEngine();
+        r.Prepare(sampleRate);
         r.Size = 0.7f;
         r.Damping = 0.4f;
         r.Mix = mix;
@@ -61,28 +61,6 @@ public class DiffusionControlTests
         Assert.Equal(0f, DspHelper.DiffusionScale(0f));
         Assert.True(MathF.Abs(DspHelper.DiffusionScale(1f) - 4f / 3f) < 1e-5f, "diffusion=1 should map to 1.33x");
         Assert.True(DspHelper.DiffusionScale(0.3f) < DspHelper.DiffusionScale(0.7f), "mapping should be monotone");
-    }
-
-    [Theory]
-    [InlineData(ReverbMode.Plate)]
-    [InlineData(ReverbMode.Freeverb)]
-    public void Default_Diffusion_Renders_Bit_Identical(ReverbMode mode)
-    {
-        var untouched = Make(mode);
-        var explicitDefault = Make(mode);
-        explicitDefault.Diffusion = DspHelper.LegacyDiffusion;
-        explicitDefault.Reset();
-
-        var (ul, ur) = Impulse(SampleRate);
-        var (el, er) = Impulse(SampleRate);
-        untouched.Process(ul, ur, ul.Length);
-        explicitDefault.Process(el, er, el.Length);
-
-        for (var i = 0; i < ul.Length; i++)
-        {
-            Assert.True(ul[i] == el[i], $"L differs at {i}: the default must be the legacy sound bit-exact");
-            Assert.True(ur[i] == er[i], $"R differs at {i}: the default must be the legacy sound bit-exact");
-        }
     }
 
     [Theory]

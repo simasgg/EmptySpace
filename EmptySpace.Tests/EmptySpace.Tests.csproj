@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\EmptySpace.Dsp\EmptySpace.Dsp.csproj" />
+    <ProjectReference Include="..\EmptySpace.TestHarness\EmptySpace.TestHarness.csproj" />
   </ItemGroup>
 
   <!-- The recorded sound is not in the repository. Where its folder exists, the sound is checked with the other tests. -->

@@ -18,7 +18,7 @@ public class ModControlTests
     private static PlateReverbEngine MakePlate(float modDepth, float modRate, int sampleRate = SampleRate)
     {
         var r = new PlateReverbEngine();
-        r.Prepare(sampleRate, 512);
+        r.Prepare(sampleRate);
         r.Size = 0.7f;
         r.Damping = 0.4f;
         r.Mix = 1f;
@@ -170,7 +170,7 @@ public class ModControlTests
     private static FreeverbEngine MakeFreeverb(float modDepth, float modRate)
     {
         var r = new FreeverbEngine();
-        r.Prepare(SampleRate, 512);
+        r.Prepare(SampleRate);
         r.Size = 0.7f;
         r.Damping = 0.4f;
         r.Mix = 1f;

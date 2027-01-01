@@ -1,6 +1,6 @@
 .NET runtime libraries (Microsoft.Extensions.*, System.*) - .NET Foundation and Contributors
 https://github.com/dotnet/runtime
-The Microsoft.Extensions.* assemblies ship with the VST2 plugin (VST.NET uses them). The .NET 10 Desktop Runtime itself is installed by Microsoft's own installer, under its own terms.
+The Microsoft.Extensions.* assemblies (VST.NET uses them) and Ijwhost.dll (it starts .NET) ship with the VST2 plugin. The .NET 10 Desktop Runtime itself is installed by Microsoft's own installer, under its own terms.
 
 The MIT License (MIT)
 

@@ -83,18 +83,21 @@ public class PluginTests
         var infos = factory.PluginClassInfos;
         Assert.Equal(2, infos.Count);
 
+        // The released ones: a project looks for the plugin by the first of them.
+        Guid processorId = new("a7bc3cd6-c021-4275-9c86-abb004c57347"), controllerId = new("58a58d38-4dfd-4719-a3b3-b3277c5a310e");
+
         var processor = Assert.IsType<AudioProcessorClassInfo>(infos[0]);
-        Assert.Equal(PluginIdentity.ProcessorClassId, processor.ClassId);
+        Assert.Equal(processorId, processor.ClassId);
         Assert.Equal("EmptySpace", processor.Name);
         Assert.Equal(AudioProcessorCategory.EffectReverb, processor.Category);
-        Assert.Equal(PluginIdentity.ControllerClassId, Assert.IsType<AudioControllerClassInfo>(infos[1]).ClassId);
-        Assert.All(infos, info => Assert.Equal(PluginIdentity.Vendor, info.Vendor));
+        Assert.Equal(controllerId, Assert.IsType<AudioControllerClassInfo>(infos[1]).ClassId);
+        Assert.All(infos, info => Assert.Equal("EmptySpace", info.Vendor));
         var release = typeof(PluginTests).Assembly.GetName().Version!;   // Directory.Build.props gives it to every project
         Assert.All(infos, info => Assert.Equal(new Version(release.Major, release.Minor, release.Build), info.Version));
 
-        var created = Assert.IsType<EmptySpaceProcessor>(factory.CreateInstance(PluginIdentity.ProcessorClassId));
-        Assert.Equal(PluginIdentity.ControllerClassId, created.ControllerClassId);
-        Assert.IsType<EmptySpaceController>(factory.CreateInstance(PluginIdentity.ControllerClassId));
+        var created = Assert.IsType<EmptySpaceProcessor>(factory.CreateInstance(processorId));
+        Assert.Equal(controllerId, created.ControllerClassId);
+        Assert.IsType<EmptySpaceController>(factory.CreateInstance(controllerId));
         Assert.NotNull(AudioPluginFactoryExporter.Instance);
     }
 
@@ -119,7 +122,7 @@ public class PluginTests
             Assert.True((parameter.Flags & AudioParameterFlags.CanAutomate) != 0);
         }
 
-        var bypass = model.GetParameterById(PluginIdentity.BypassId);
+        var bypass = model.GetParameterById(1000);
         Assert.Same(model.Bypass, bypass);
         Assert.True((bypass.Flags & AudioParameterFlags.IsBypass) != 0);
         Assert.False(model.Bypass.Value);
@@ -270,38 +273,6 @@ public class PluginTests
         using var input = new NativeBus(2, Block);
         using var output = new NativeBus(2, Block);
         host.Process(Data(new AudioBusData(1, input.Buffers, points.Changes, default), new AudioBusData(1, output.Buffers, default, default)));
-    }
-
-    [Fact]
-    public void State_Round_Trips_And_Tolerates_What_It_Does_Not_Know()
-    {
-        var source = new EmptySpaceProcessor();
-        source.Model.TableParameters[(int)ParamId.Size].NormalizedValue = 0.9;
-        source.Model.TableParameters[(int)ParamId.PreDelay].NormalizedValue = 0.25;
-        source.Model.TableParameters[(int)ParamId.Mode].NormalizedValue = 1.0;
-        source.Model.Bypass.Value = true;
-        using var stream = new MemoryStream();
-        ((IAudioProcessor)source).GetState(stream);
-        Assert.Equal((byte)'{', stream.ToArray()[0]);
-
-        var target = new EmptySpaceProcessor();
-        stream.Position = 0;
-        ((IAudioProcessor)target).SetState(stream);
-        Assert.Equal(0.9, target.Model.TableParameters[(int)ParamId.Size].NormalizedValue, 6);
-        Assert.Equal(0.25, target.Model.TableParameters[(int)ParamId.PreDelay].NormalizedValue, 6);
-        Assert.Equal(1.0, target.Model.TableParameters[(int)ParamId.Mode].NormalizedValue);
-        Assert.True(target.Model.Bypass.Value);
-
-        // An older state without a parameter, and a key from a newer one: the missing one defaults, the unknown one is ignored.
-        var older = """{"format":"EmptySpace","version":1,"parameters":{"Mix":0.5,"FutureKnob":3}}"""u8.ToArray();
-        ((IAudioProcessor)target).SetState(new MemoryStream(older));
-        Assert.Equal(0.5, target.Model.TableParameters[(int)ParamId.Mix].NormalizedValue, 6);
-        Assert.Equal(ParameterTable.Get(ParamId.Size).ToNormalized(0.5f), target.Model.TableParameters[(int)ParamId.Size].NormalizedValue, 6);
-        Assert.False(target.Model.Bypass.Value);
-
-        // Garbage changes nothing, and the host learns of it (more of that in StateTests).
-        Assert.Throws<ArgumentException>(() => ((IAudioProcessor)target).SetState(new MemoryStream("nonsense"u8.ToArray())));
-        Assert.Equal(0.5, target.Model.TableParameters[(int)ParamId.Mix].NormalizedValue, 6);
     }
 
     [Fact]

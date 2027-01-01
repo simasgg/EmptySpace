@@ -11,7 +11,7 @@ internal static class BrokenCore
 {
     public static void Break(ReverbCore core)
     {
-        var line = Read(Read(core, "plate"), "preDelay");
+        var line = Read(Read(core, "plate"), "PreDelay");
         Field(line, "write").SetValue(line, int.MaxValue);
     }
 

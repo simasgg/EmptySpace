@@ -5,10 +5,11 @@ using EmptySpace.Dsp.Shared;
 namespace EmptySpace.Tests;
 
 /// <summary>
-/// The parameter table both plugin formats and the editor read. Its layout is the identity of every
-/// saved project and automation lane (append-only), the VST2 names are frozen, and all but three fit the
-/// seven letters VST2 has room for, the defaults are the Default preset row, values map linearly onto a
-/// host's 0..1, and the readouts are exactly the strings the 1.1 editor drew — and read back.
+/// The parameter table both plugin formats and the editor read. Its rows are the identity of every
+/// saved project and automation lane (append-only), so the released ones stand here as literals. All but
+/// three VST2 names fit the seven letters there is room for, the defaults are the Default preset row,
+/// values map linearly onto a host's 0..1, and the readouts are exactly the strings the 1.1 editor drew —
+/// and read back.
 /// </summary>
 public class ParameterTableTests
 {
@@ -24,23 +25,40 @@ public class ParameterTableTests
         }
     }
 
+    /// <summary>Written by the released 1.2.0. A new parameter adds a line below; no line ever changes.</summary>
     [Fact]
-    public void Layout_Is_Pinned()
+    public void The_Rows_Are_The_Released_Ones()
     {
-        string[] expected = ["Mix", "Size", "Damping", "Width", "PreDelay", "Freeze", "Mode", "Bass", "ModDepth", "ModRate", "HighCut", "LowCut", "Diffusion", "ModShape"];
+        string[] released =
+        [
+            "0 Mix | Mix | Mix | Mix | Main | Continuous | 0..1 = 0.3 | ",
+            "1 Size | Size | Decay | Decay | Main | Continuous | 0..1 = 0.5 | ",
+            "2 Damping | Damping | Damping | Damping | Damping | Continuous | 0..1 = 0.5 | ",
+            "3 Width | Width | Width | Width | Shape | Continuous | 0..1 = 1 | ",
+            "4 PreDelay | PreDelay | Pre-Delay | PreDly | Main | Continuous | 0..200 = 10 | ",
+            "5 Freeze | Freeze | Freeze | Freeze | Main | Toggle | 0..1 = 0 | Off/On",
+            "6 Mode | Mode | Engine | Engine | Main | Choice | 0..1 = 0 | Plate/Freeverb",
+            "7 Bass | Bass | Bass | Bass | Damping | Continuous | 0..1 = 0.5 | ",
+            "8 ModDepth | ModDepth | Mod Depth | Depth | Mod | Continuous | 0..1 = 0.2 | ",
+            "9 ModRate | ModRate | Mod Rate | Rate | Mod | Continuous | 0..1 = 0.5 | ",
+            "10 HighCut | HighCut | High Cut | HiCut | Eq | Continuous | 0..1 = 1 | ",
+            "11 LowCut | LowCut | Low Cut | LoCut | Eq | Continuous | 0..1 = 0 | ",
+            "12 Diffusion | Diffuse | Diffusion | Diffuse | Shape | Continuous | 0..1 = 0.75 | ",
+            "13 ModShape | ModShape | LFO Shape | LFO | Mod | Choice | 0..1 = 0 | Sine/Drift",
+        ];
 
-        Assert.Equal(expected, Enum.GetNames<ParamId>());
-        Assert.Equal(expected.Length, ParameterTable.Count);
+        Assert.Equal(released, ParameterTable.All.Select((info, i) => FormattableString.Invariant($"{i} {(ParamId)i} | {info.HostName} | {info.Title} | {info.ShortTitle} | {info.Group} | {info.Kind} | {info.Min}..{info.Max} = {info.Default} | {string.Join('/', info.Items)}")));
+        Assert.Equal(released.Length, Enum.GetValues<ParamId>().Length);
         for (var i = 0; i < ParameterTable.Count; i++)
             Assert.Equal((ParamId)i, ParameterTable.All[i].Id);
+
+        Assert.Equal((0, 1), ((int)ReverbMode.Plate, (int)ReverbMode.Freeverb));
     }
 
     [Fact]
-    public void Vst2_Host_Names_Are_Frozen_And_A_Host_Shows_Seven_Letters_Of_Them()
+    public void A_Vst2_Host_Shows_Seven_Letters_And_They_Tell_The_Parameters_Apart()
     {
-        string[] names = ["Mix", "Size", "Damping", "Width", "PreDelay", "Freeze", "Mode", "Bass", "ModDepth", "ModRate", "HighCut", "LowCut", "Diffuse", "ModShape"];
-
-        Assert.Equal(names, ParameterTable.All.Select(info => info.HostName));
+        string[] names = [.. ParameterTable.All.Select(info => info.HostName)];
 
         // Three of 1.1 are too long. They stay: hosts that save settings by name know them as they show them, cut.
         Assert.Equal(["PreDelay", "ModDepth", "ModShape"], names.Where(name => name.Length > 7));

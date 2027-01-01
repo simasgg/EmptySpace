@@ -144,7 +144,7 @@ public partial class PanelTests
         Assert.DoesNotContain($"begin {(int)ParamId.PreDelay}", host.Log.Calls);
     });
 
-    [Fact]
+    [VisibleFact]
     public void A_Double_Click_That_Slips_Onto_The_Next_Knob_Resets_The_One_Pressed() => OnPanel((host, _, hand) =>
     {
         host[ParamId.Damping] = 0.9f;
@@ -160,7 +160,7 @@ public partial class PanelTests
         Assert.DoesNotContain($"begin {(int)ParamId.Diffusion}", host.Log.Calls);
     });
 
-    [Theory]
+    [VisibleTheory]
     [InlineData(0, 0)]
     [InlineData(1, 0)]
     [InlineData(1, -1)]

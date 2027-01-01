@@ -17,10 +17,11 @@
          framework the VST.NET editor helpers rely on. -->
     <UseWindowsForms>true</UseWindowsForms>
 
-    <!-- Plugin metadata (some hosts surface these); the version comes from Directory.Build.props. -->
-    <Authors>EmptySpace</Authors>
-    <Company>EmptySpace</Company>
-    <Product>EmptySpace</Product>
+    <!-- Every dependency goes to the output folder, and from there Deploy.targets lays out the folder a
+         host loads. It has to come behind VST.NET's own targets, as Directory.Build.targets do. -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <DirectoryBuildTargetsPath>$(MSBuildProjectDirectory)\Deploy.targets</DirectoryBuildTargetsPath>
+
     <Description>EmptySpace - a simple algorithmic reverb (VST2 via VST.NET).</Description>
   </PropertyGroup>
 
@@ -32,15 +33,6 @@
     <ProjectReference Include="..\EmptySpace.Dsp\EmptySpace.Dsp.csproj" />
     <ProjectReference Include="..\EmptySpace.Ui\EmptySpace.Ui.csproj" />
   </ItemGroup>
-
-  <!-- Copy debug symbols into the deploy folder so breakpoints bind when a host (FL Studio)
-       loads the plugin from deploy. Debug-only; keeps Release deploy clean. -->
-  <Target Name="CopyPdbsToDeploy" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
-    <ItemGroup>
-      <_DeployPdb Include="$(OutDir)*.pdb" />
-    </ItemGroup>
-    <Copy SourceFiles="@(_DeployPdb)" DestinationFolder="$(OutDir)deploy" SkipUnchangedFiles="true" />
-  </Target>
 
   <PropertyGroup>
     <ReadyToRunFolder>deploy\</ReadyToRunFolder>
